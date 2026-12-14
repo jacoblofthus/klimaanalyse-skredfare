@@ -858,8 +858,8 @@ ul.fb{margin:6px 0;padding-left:20px;font-size:14px}
       <div id="rastervalg" class="rastervalg" hidden>
         <label for="r-par">Verdi</label>
         <select id="r-par"><option value="">Ingen (bare kart)</option><option value="hn3">Nysnødybde 3 døgn (cm)</option><option value="hnw3">Nysnø vannekvivalent 3 døgn (mm)</option><option value="rr3">Nedbør 3 døgn (mm)</option><option value="alt">Høyde (moh.)</option></select>
+        <label for="r-stat">Returperiode</label><select id="r-stat"></select>
         <div class="rad">
-          <div><label for="r-stat">Returperiode</label><select id="r-stat"><option value="snitt">Snitt årsmaks</option><option value="T20">20 år</option><option value="T100" selected>100 år</option><option value="T1000">1000 år</option></select></div>
           <div><label for="r-rad">Område rundt punktet</label><select id="r-rad"><option value="1">3 × 3 km</option><option value="2" selected>5 × 5 km</option><option value="3">7 × 7 km</option><option value="5">11 × 11 km</option><option value="7">15 × 15 km</option></select></div>
         </div>
         <label for="r-gj">Dekkevne raster: <span id="r-gj-v">70 %</span></label>
@@ -32017,13 +32017,28 @@ lagKart();
 let VALGT = null; let NABO = null, rasterLag = null, rasterLegende = null, RINDEKS = null, rasterJobb = 0;
 const RADIUS = 7, BLOKKER = new Map();
 const RPAR = { rr3: ["3 døgn nedbør", "mm"], hnw3: ["3 døgn nysnø v.e.", "mm"], hn3: ["3 døgn nysnødybde", "cm"], alt: ["Høyde", "moh."] };
-const RSTAT = { snitt: "snitt årsmaks", T20: "20 år", T100: "100 år", T1000: "1000 år" };
+// returperioder i kartet: alle krav i N200:2024 og TEK17 § 7-3, slått sammen der T er lik
+const RSTAT = { snitt: "snitt årsmaks" };
+(function () {
+  const perT = new Map();
+  for (const k of AVKlima.KRAV) { if (!perT.has(k.T)) perT.set(k.T, []); perT.get(k.T).push(k); }
+  const T = [...perT.keys()].sort((a, b) => a - b);
+  let h = '<option value="snitt">Snitt årsmaks</option>';
+  for (const t of T) {
+    const g = perT.get(t), del = [];
+    for (const kilde of ["N200", "TEK17"]) { const kl = g.filter(k => k.kilde === kilde).map(k => k.klasse); if (kl.length) del.push(`${kilde} ${kl.join(", ")}`); }
+    RSTAT["T" + t] = `${fmt(t)} år`;
+    h += `<option value="T${t}"${t === 100 ? " selected" : ""}>${fmt(t)} år – ${del.join(" / ")}</option>`;
+  }
+  $("r-stat").innerHTML = h;
+  try { const l = localStorage.getItem("avklima-rstat"); if (l && RSTAT[l]) $("r-stat").value = l; } catch (e) {}
+})();
 const SKALA = window.AVK_SKALA = ["#f7fbff","#deebf7","#c6dbef","#9ecae1","#6baed6","#4292c6","#2171b5","#08519c","#08306b"];
 const fargeAv = t => { const k = Math.max(0, Math.min(1, t)) * (SKALA.length - 1), i = Math.floor(k), f = k - i;
   if (i >= SKALA.length - 1) return SKALA[SKALA.length - 1];
   const a = SKALA[i], b = SKALA[i + 1], h = (c, o) => parseInt(c.slice(o, o + 2), 16);
   return "#" + [1, 3, 5].map(o => Math.round(h(a, o) + f * (h(b, o) - h(a, o))).toString(16).padStart(2, "0")).join(""); };
-const celleVerdi = (c, p, st) => p === "alt" ? c.alt : c[p][st];
+const celleVerdi = (c, p, st) => p === "alt" ? c.alt : st === "snitt" ? c[p].snitt : celleT(c[p], +st.slice(1));
 function tegnRaster() {
   if (!kart) return;
   if (rasterLag) { rasterLag.remove(); rasterLag = null; }
@@ -32046,7 +32061,7 @@ function tegnRaster() {
     return d; };
   rasterLegende.addTo(kart);
 }
-$("r-par").onchange = tegnRaster; $("r-stat").onchange = tegnRaster;
+$("r-par").onchange = tegnRaster; $("r-stat").onchange = () => { try { localStorage.setItem("avklima-rstat", $("r-stat").value); } catch (e) {} tegnRaster(); };
 $("r-gj").value = localStorage.getItem("avklima-gj") || 70; $("r-gj-v").textContent = $("r-gj").value + " %";
 $("r-gj").oninput = () => { $("r-gj-v").textContent = $("r-gj").value + " %"; localStorage.setItem("avklima-gj", $("r-gj").value); tegnRaster(); };
 $("r-rad").onchange = () => { const n = +$("nord").value, o = +$("ost").value; if (!(n && o)) return; if (MET() && !RINDEKS) hentMet(n, o); else oppdaterRaster(n, o); };
