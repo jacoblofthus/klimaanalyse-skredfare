@@ -1,0 +1,101 @@
+AV-Klima – frittstående versjon
+================================
+
+Filer
+-----
+AV-Klima.html        Selve verktøyet. Åpnes direkte i Edge (dobbeltklikk), ingen installasjon.
+                     Inneholder rasteret for hele landet og klimaprofilene, så filen er ca. 21 MB.
+avklima-worker.js    Koden til en valgfri mellomtjeneste mot NVE (se nederst).
+OPPSETT.txt          Denne veiledningen.
+
+Slik bruker du den
+------------------
+1. Klikk i kartet, eller skriv nord/øst (UTM33) og trykk Enter eller «Hent klimadata».
+2. Panelet «Klimatiske 3-døgnsverdier» viser med en gang spennet i cellene rundt
+   punktet. Velg scenario (returperiode lik N200 ÅDT-klasse eller TEK17 S1–S3) og metode.
+   Verdiene er klimatiske scenarier med returperiode T, ikke årlig skredsannsynlighet,
+   og sier ikke om sikkerhetskravet er oppfylt.
+3. Punktets egne returverdier, klimaoversikt og øvrige faner fylles inn når punktdataene
+   er hentet (ca. 3 min første gang, ca. 1 s for et punkt du har hentet før).
+4. Skriv høyden på løsneområdet for å få verdien justert etter høydeavhengigheten i
+   cellene rundt. Justeringen gjøres bare når sammenhengen er tydelig (r² ≥ 0,3).
+
+Klimakapittel til skredrapport (Word)
+-------------------------------------
+1. Hent klimadata for punktet. Velg scenario, og skriv høyden på løsneområdet i
+   «Klimatiske 3-døgnsverdier».
+2. Vil du ha vindroser og hendelser med, last inn vinddata og legg inn skredhendelser først.
+3. Skriv eventuelt kapittelnummer (f.eks. 3.3) og trykk «Last ned klimakapittel (Word)».
+   Tomt felt gir overskrifter uten nummer, slik at malen nummererer dem.
+4. Åpne filen, kopier alt (Ctrl+A, Ctrl+C) og lim inn i rapporten. Overskrifter bruker
+   Words innebygde stiler (Overskrift 2/3), og bildetekster bruker «Bildetekst» med
+   nummerfelt. Oppdater feltene i rapporten med Ctrl+A og F9.
+5. Gul utheving: [FYLL INN] er tekst du må skrive selv, [KONTROLLER] er automatisk tekst
+   du må kontrollere. Søk etter «[FYLL INN» og «[KONTROLLER» før rapporten sendes.
+Framtidig klima bygger på klimaprofilene til Norsk klimaservicesenter for kommunen punktet
+ligger i og for fylket (hentet 11.12.2026, ligger inne i filen). Kommunen finnes fra
+kommunegrensene (Kartverket 2024).
+
+Lese resultatpanelet
+--------------------
+- Stort tall: returverdi for punktets celle (1 × 1 km) med 95 % konfidensintervall.
+- Linja: alle celler i valgt område (standard 5 × 5 km). Rød prikk er punktets celle,
+  strek er snitt, kort strek er 90-persentil, mørk del er celler innenfor ±100 m av
+  punktets høyde.
+- Punktene under linja tolker plasseringen: om cellen ligger lavt i spennet, om den
+  romlige variasjonen er stor, og om returperioden er ekstrapolert langt ut.
+- Område og verdi som vises i kartet, endres under «Vis i kartet».
+
+Data
+----
+- Rasteret rundt punktet er forhåndsberegnet for hele landet fra seNorge-data hos MET
+  (thredds.met.no): årsmaksimum per vinterår (september–august) 1958/59–2024/25 for 3-døgns nedbør (rr),
+  nysnø vannekvivalent (fsw) og nysnødybde (sdfsw), Gumbel per celle.
+  Det må beregnes på nytt når et nytt år skal tas med (ca. 3 timer, gjøres av Claude
+  eller IT med skriptene i norge/).
+- Klikk i kartet for å velge punkt (rasteret vises med en gang), og trykk «Hent klimadata» for å hente punktdata fra MET (åpne data, CC BY 4.0).
+  Svarene lagres i nettleseren i 30 døgn.
+- Temperatur hentes for 1991–2025. En skredhendelse før 1991 henter temperatur for det
+  året automatisk. I CSV-eksporten er temperatur før 1991 tom.
+- Snødata er identiske med NVEs API for 1958–2019 og 2023–2025. For 2020–2022 avviker de
+  (NVE og MET har ulik versjon for disse årene). Nedbør er seNorge_2018 versjon 23.11 og
+  avviker ca. 1–3 % fra NVEs API.
+- Vinddata finnes ikke hos MET. For vindanalyse: åpne «Datakilde» i panelet til høyre,
+  bruk vindlenkene og legg inn filene.
+- Testpunktet er innebygd og bruker NVE-data.
+- Årsmaksima beregnes per vinterår (september–august) som standard, slik at hver vinter
+  gir ett årsmaksimum. Kalenderår kan velges under valgene.
+- Ekstrapolasjon er gradert etter seriens lengde N (67 vintre): T ≤ N innenfor serien,
+  N < T ≤ 3N moderat (kursiv), T > 3N sterk og kun veiledende (merket «veiledende»).
+  Grensen 3N følger NVE-veilederen (ekstrapolering høyst tre ganger måleserien).
+
+Kilder og krav
+--------------
+- N200:2024, krav 1.7-1 og 1.7-2, tabell 1.7-1 (kravet gjelder det enkelte skredløp).
+- NVE: Utredning av sikkerhet mot skred i bratt terreng (digital veileder, veiledere.nve.no),
+  som erstatter veileder 8/2014. Word-kapitlet har en sjekkliste mot veilederens
+  minimumskrav til klimaanalyse for snøskred, største 1- og 3-døgnsverdier i vinterhalvåret,
+  de største nedbørhendelsene med snøandel og temperatur, og utgangspunkt for
+  bruddkanthøyde (100, 1000 og 5000 år) med veilederens høydekorreksjon ±5 cm per 100 m.
+
+Valgfritt: mellomtjeneste mot NVE
+---------------------------------
+NVEs API tillater ikke at nettlesere henter data direkte. En mellomtjeneste henter dataene
+fra NVE og sender dem videre. Da brukes nøyaktig samme data som AV-Klima, inkludert vind,
+og punktdata tar ca. 5 s. Krever at tjenesten er klarert med IT (Cloudflare eller
+virksomhetens Azure).
+
+Oppsett i Cloudflare (ca. 10 min, bare nettleser):
+1. Opprett gratis konto på https://dash.cloudflare.com/sign-up
+2. «Workers & Pages» → «Create» → «Create Worker», gi den et navn og trykk «Deploy».
+3. «Edit code»: erstatt eksempelkoden med innholdet i avklima-worker.js og trykk «Deploy».
+4. Åpne AV-Klima.html, åpne «Datakilde», lim inn adressen til tjenesten og trykk «Lagre».
+
+Hensyn ved deling
+-----------------
+- Bruk av ekstern tjeneste bør avklares med IT.
+- Ved bred bruk bør NVE (kontakt for AV-Klima: Pierrick Nicolet) og MET varsles om
+  trafikken.
+- Kartet hentes fra Kartverket (wms.geonorge.no) og krever nettilgang.
+- Verdiene er klimatiske inngangsparametere, ikke skredsannsynlighet. Faglig vurdering av
+  terreng og snøtransport kommer i tillegg.
