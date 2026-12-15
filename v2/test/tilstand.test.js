@@ -91,6 +91,32 @@ test("tilvalg gir ekstra aktive temaer; register kan være objekt", () => {
   assert.deepEqual(T.aktiveTemaer(p, obj), ["frost"]);
 });
 
+test("tilvalgt tema er ikke aktivt når skredtypen det er tilvalg for er valgt bort; tilvalg beholdes", () => {
+  const Tm = require("../src/temaer.js");
+  let p = T.nyttProsjekt(GYLDIG);
+  p = T.oppdater(p, "skredtyper", ["jord"]);
+  p = T.oppdater(p, "tilvalg", ["nysnoregn", "nysno3"]);
+  const aktive = T.aktiveTemaer(p, Tm.REGISTER);
+  assert.ok(!aktive.includes("nysnoregn") && !aktive.includes("nysno3"), aktive.join(","));
+  assert.deepEqual(p.tilvalg, ["nysnoregn", "nysno3"]);
+  const q = T.oppdater(p, "skredtyper", ["jord", "sno"]);
+  assert.ok(T.aktiveTemaer(q, Tm.REGISTER).includes("nysnoregn"), "kommer tilbake når skredtypen velges igjen");
+  // tilvalg for en skredtype der temaet er «-» i registeret teller heller ikke
+  const r = T.oppdater(T.oppdater(T.nyttProsjekt(GYLDIG), "skredtyper", ["jord"]), "tilvalg", ["frost"]);
+  assert.deepEqual(T.aktiveTemaer(r, REG), ["regn"]);
+});
+
+test("starttrinn 3 krever hFra <= hTil", () => {
+  let p = T.nyttProsjekt(GYLDIG);
+  p = T.oppdater(p, "skredtyper", ["sno"]);
+  p = T.oppdater(p, "losne.celler", [{ i: 1, j: 2 }]);
+  p = T.oppdater(p, "losne.hFra", 900);
+  p = T.oppdater(p, "losne.hTil", 600);
+  assert.equal(T.starttrinnFerdig(p, 3), false);
+  assert.equal(T.starttrinnFerdig(T.oppdater(p, "losne.hTil", 900), 3), true);
+  assert.equal(T.starttrinnFerdig(T.oppdater(p, "losne.hTil", 1200), 3), true);
+});
+
 test("fraJson avviser ugyldig fil (review 4) og rundtur er lik", () => {
   const msg = "Filen er ikke en prosjektfil fra Klimaanalyse skredfare versjon 2.";
   assert.throws(() => T.fraJson("{"), { message: msg });

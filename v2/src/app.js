@@ -641,7 +641,7 @@
     $("felt-blokk").hidden = !jord;
     if (jord && !$("varighet-fakta").innerHTML) $("varighet-fakta").innerHTML = varighetHtml();
     // ferdig
-    const ferdig = T.starttrinnFerdig(p, 3) && !hFeil, f = l.felt || {};
+    const ferdig = T.starttrinnFerdig(p, 3), f = l.felt || {};
     $("ferdig-3").disabled = !ferdig;
     const mangler = [];
     if (!tall(l.hFra) || !tall(l.hTil)) mangler.push("høyde fra og til");

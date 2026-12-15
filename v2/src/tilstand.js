@@ -30,7 +30,7 @@
       const l = p.losne;
       const f = l.felt;
       const feltOk = !!f && tall(f.arealKm2) && f.arealKm2 > 0 && VARIGHETER.includes(f.varighet);
-      return tall(l.hFra) && tall(l.hTil) && l.celler.length > 0 && (!p.skredtyper.includes("jord") || feltOk);
+      return tall(l.hFra) && tall(l.hTil) && l.hFra <= l.hTil && l.celler.length > 0 && (!p.skredtyper.includes("jord") || feltOk);
     }
     return false;
   }
@@ -51,7 +51,11 @@
       : Object.entries(register).map(([id, t]) => [t.id || id, t]);
     const valg = p.tilvalg || [];
     return poster
-      .filter(([id, t]) => p.skredtyper.some(st => t.skredtyper && t.skredtyper[st] === "std") || valg.includes(id))
+      .filter(([id, t]) => {
+        const type = st => (t.skredtyper && t.skredtyper[st]) || "";
+        // Tilvalg teller bare for temaer som hører til en valgt skredtype; tilvalg beholdes når skredtypen velges bort.
+        return p.skredtyper.some(st => type(st) === "std") || (valg.includes(id) && p.skredtyper.some(st => type(st) === "std" || type(st) === "valg"));
+      })
       .map(([id]) => id);
   }
 
