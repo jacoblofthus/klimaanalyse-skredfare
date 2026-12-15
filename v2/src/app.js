@@ -65,7 +65,11 @@
     m.textContent = tekst || ""; m.hidden = !tekst; m.className = feil ? "feil" : "";
   }
 
+  // Tastetrykk lagres samlet etter 500 ms (endre med utsett); lagreNa og flushLagring skriver det som venter.
+  let lagreTimer = null;
+  const flushLagring = () => { if (lagreTimer) lagreNa(); };
   function lagreNa() {
+    if (lagreTimer) { clearTimeout(lagreTimer); lagreTimer = null; }
     try {
       T.lagre(S.p);
       localStorage.setItem(AKTIV, S.p.id);
@@ -78,11 +82,12 @@
     }
   }
 
-  function endre(endringer) {
+  function endre(endringer, utsett = false) {
     let p = S.p;
     for (const [sti, v] of Object.entries(endringer)) p = T.oppdater(p, sti, v);
     S.p = p;
-    lagreNa();
+    if (utsett) { clearTimeout(lagreTimer); lagreTimer = setTimeout(lagreNa, 500); }
+    else lagreNa();
     vis();
   }
 
@@ -234,12 +239,28 @@
     visHenting(); meldData(H);
   }
 
+  // Varsler fra mellomlageret, ellers kilde for kilde: hver kilde flettes inn og meldes når den er hentet,
+  // så et tema som bare trenger én kilde (terskel: MET), ikke venter på de andre. Samlet resultat lagres uten feil.
   async function hentAlleVarsler(H) {
     H.varslerFerdig = false;
+    H.kilderFerdig = new Set();
     if (!H.trengerVarsler) { H.varsler = { feil: {} }; H.varslerFerdig = true; return; }
     try {
       H.kommunenr = V.finnKommunenr(H.nord, H.ost, await kommuner());
-      H.varsler = await V.hentVarsler({ kommunenr: H.kommunenr, lonlat: V.utm33TilLonLat(H.ost, H.nord), skredtyper: H.skredtyper });
+      const opt = { kommunenr: H.kommunenr, lonlat: V.utm33TilLonLat(H.ost, H.nord), skredtyper: H.skredtyper }, kilder = V.kilderFor(H.skredtyper);
+      const lagret = await V.hentFraLager(opt);
+      if (lagret) { H.varsler = lagret; kilder.forEach(k => H.kilderFerdig.add(k)); }
+      else {
+        H.varsler = { feil: {} };
+        await Promise.all(kilder.map(async k => {
+          let r;
+          try { r = await V.hentVarsler(Object.assign({ kilder: [k] }, opt)); } catch (e) { r = { feil: { [k]: (e && e.message) || String(e) } }; }
+          H.varsler = Object.assign({}, H.varsler, r, { feil: Object.assign({}, H.varsler.feil, r.feil) });
+          H.kilderFerdig.add(k);
+          if (H === S.henting) { visHenting(); meldData(H); }
+        }));
+        V.lagreVarsler(opt, H.varsler);
+      }
     } catch (e) { H.varsler = { feil: { alle: (e && e.message) || String(e) } }; }
     H.varslerFerdig = true;
     if (H !== S.henting) return;
@@ -599,10 +620,10 @@
       : mangler.length ? `Mangler: ${mangler.join(", ")}.` : hFeil ? "Rett høydene." : "";
   }
 
-  function endreFelt(nokkel, verdi) {
+  function endreFelt(nokkel, verdi, utsett = false) {
     const f = Object.assign({ arealKm2: null, helningGrader: null, varighet: null, begrunnelse: "" }, S.p.losne.felt || {});
     f[nokkel] = verdi;
-    endre({ "losne.felt": f });
+    endre({ "losne.felt": f }, utsett);
   }
   // Melding for tekst i areal- og helningsfeltet som ikke kan leses som tall (tomt felt er lov).
   function visFeltMelding() {
@@ -618,11 +639,11 @@
     document.querySelectorAll("input[name=spenn]").forEach(e => e.addEventListener("change", () => endre({ "losne.forventningSpenn": e.value })));
     $("vis-spenn").addEventListener("click", () => { if (!S.p.losne.forventningSpenn) return; S.spennVist = true; kart3Melding(""); vis(); });
     $("raster-param").addEventListener("change", e => { S.rpar = e.target.value; vis(); });
-    $("celle-begrunnelse").addEventListener("input", e => endre({ "losne.begrunnelse": e.target.value }));
+    $("celle-begrunnelse").addEventListener("input", e => endre({ "losne.begrunnelse": e.target.value }, true));
     $("felt-areal").addEventListener("input", e => { const x = lesDesimal(e.target.value); visFeltMelding(); endreFelt("arealKm2", x > 0 ? x : null); });
     $("felt-helning").addEventListener("input", e => { const x = lesDesimal(e.target.value); visFeltMelding(); endreFelt("helningGrader", x !== null && x >= 0 && x <= 90 ? x : null); });
     document.querySelectorAll("input[name=varighet]").forEach(e => e.addEventListener("change", () => endreFelt("varighet", e.value)));
-    $("felt-begrunnelse").addEventListener("input", e => endreFelt("begrunnelse", e.target.value));
+    $("felt-begrunnelse").addEventListener("input", e => endreFelt("begrunnelse", e.target.value, true));
     $("ferdig-3").addEventListener("click", () => {
       if (!T.starttrinnFerdig(S.p, 3)) return;
       const forste = S.aapnet < 4;
@@ -635,6 +656,8 @@
 
   // ---------- prosjekt: åpne, nytt, fil
   function aapne(p) {
+    flushLagring();
+    if (Kort) Kort.nullstill();                       // kortene bygges på nytt fra prosjektet som åpnes (også ved samme id)
     S.p = p;
     S.henting = null; visHenting();
     S.aapnet = T.starttrinnFerdig(p, 1) && T.starttrinnFerdig(p, 2) ? (T.starttrinnFerdig(p, 3) ? 4 : 3) : 1;
@@ -663,6 +686,7 @@
   }
 
   async function aapneFil(fil) {
+    flushLagring();
     let q;
     try { q = T.fraJson(await fil.text()); }
     catch (e) { melding(e.message, true); return; }
@@ -694,7 +718,11 @@
   function init() {
     fyllKrav();
     lagKart();
-    $("prosjektnavn").addEventListener("input", e => endre({ navn: e.target.value }));
+    $("prosjektnavn").addEventListener("input", e => endre({ navn: e.target.value }, true));
+    document.addEventListener("focusout", flushLagring);
+    root.addEventListener("pagehide", flushLagring);
+    root.addEventListener("beforeunload", flushLagring);
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushLagring(); });
     ["nord", "ost"].forEach(id => $(id).addEventListener("change", lesPunktfelt));
     document.querySelectorAll("input[name=skredtype]").forEach(e => e.addEventListener("change", () => {
       const valgt = new Set([...document.querySelectorAll("input[name=skredtype]:checked")].map(x => x.value));

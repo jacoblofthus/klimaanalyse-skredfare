@@ -71,14 +71,18 @@
       klimaprofil: S.kss && kommunenr ? Tem.klimaprofilFor(S.kss, kommunenr) : null };
   }
 
+  // Varselkildene temaet bygger på: terskel bare MET, varselhistorikken alle kildene for skredtypene.
+  const varselKilder = (t, p) => !(t.krever || []).includes("varsler") ? [] : t.id === "terskel" ? ["met"] : V.kilderFor(p.skredtyper);
   // Tekst når kortet venter på data som hentes, ellers null.
-  function venter(t) {
+  function venter(t, p) {
     const H = A.henting(), krever = t.krever || [];
     if (krever.some(k => MET_VAR.has(k))) {
       if (!H || !H.metFerdig) return `Venter på klimadata (${H ? H.pst || 0 : 0} %)`;
       if (H.metFeil) return "Klimadata fra MET mangler.";
     }
-    if (krever.includes("varsler") && H && H.trengerVarsler && !H.varslerFerdig) return "Venter på varsler fra NVE og MET (kan ta flere minutter)";
+    const kilder = varselKilder(t, p);
+    if (kilder.length && H && H.trengerVarsler && !H.varslerFerdig && kilder.some(k => !(H.kilderFerdig && H.kilderFerdig.has(k))))
+      return kilder.length === 1 && kilder[0] === "met" ? "Venter på farevarsler fra MET" : "Venter på varsler fra NVE og MET (kan ta flere minutter)";
     return null;
   }
   // Kildene som har feilet og som kortet bygger på: [{kilde, henter}]
@@ -88,8 +92,7 @@
     const ut = [], krever = t.krever || [];
     if (krever.some(k => MET_VAR.has(k)) && H.metFerdig && H.metFeil && !(root.AVKDataMet && H.metFeil instanceof root.AVKDataMet.UtenforData)) ut.push("klima");
     if (krever.includes("varsler") && H.varsler) {
-      const har = x => p.skredtyper.includes(x), feil = H.varsler.feil || {};
-      const kilder = t.id === "terskel" ? ["met"] : [...(har("jord") || har("sorpe") ? ["jord", "met"] : []), ...(har("sno") || har("sorpe") ? ["sno"] : [])];
+      const feil = H.varsler.feil || {}, kilder = varselKilder(t, p);
       if (feil.alle) ut.push("alle");
       for (const k of kilder) if (feil[k] || (H.henter && H.henter.has(k))) ut.push(k);
     }
@@ -168,18 +171,22 @@
       if (t.forventning.type === "tall") k.forv.addEventListener("input", () => {
         const x = lesDesimal(k.forv.value);
         q(".forv-melding").textContent = k.forv.value.trim() && x === null ? "Skriv svaret som et tall." : "";
-        A.endre({ [`temaer.${id}.forventning`]: x });
+        A.endre({ [`temaer.${id}.forventning`]: x }, true);
       });
-      else k.forv.addEventListener(t.forventning.type === "valg" ? "change" : "input", () => A.endre({ [`temaer.${id}.forventning`]: k.forv.value.trim() ? k.forv.value : null }));
+      else k.forv.addEventListener(t.forventning.type === "valg" ? "change" : "input", () => A.endre({ [`temaer.${id}.forventning`]: k.forv.value.trim() ? k.forv.value : null }, t.forventning.type !== "valg"));
     }
     k.vurdering.value = st.vurdering || "";
-    k.vurdering.addEventListener("input", () => A.endre({ [`temaer.${id}.vurdering`]: k.vurdering.value }));
+    k.vurdering.addEventListener("input", () => A.endre({ [`temaer.${id}.vurdering`]: k.vurdering.value }, true));
     k.vis.addEventListener("click", () => {
       const p = A.prosjekt(), s = temaData(p, id);
       if (t.forventning && (s.forventning == null || s.forventning === "")) return;
       A.endre({ [`temaer.${id}.vist`]: true, [`temaer.${id}.hoppetOver`]: false });
     });
-    if (k.hopp) k.hopp.addEventListener("click", () => A.endre({ [`temaer.${id}.forventning`]: null, [`temaer.${id}.hoppetOver`]: true, [`temaer.${id}.vist`]: true }));
+    if (k.hopp) k.hopp.addEventListener("click", () => {
+      k.forv.value = "";
+      const m = q(".forv-melding"); if (m) m.textContent = "";
+      A.endre({ [`temaer.${id}.forventning`]: null, [`temaer.${id}.hoppetOver`]: true, [`temaer.${id}.vist`]: true });
+    });
     el.querySelector("button.eksporter-tema").addEventListener("click", () => document.dispatchEvent(new CustomEvent("avk2-eksporter", { detail: { temaer: [id] } })));
     k.fjern.addEventListener("click", () => { const p = A.prosjekt(); A.endre({ tilvalg: (p.tilvalg || []).filter(x => x !== id) }); });
     k.feilboks.addEventListener("click", e => { const b = e.target.closest("button.prov-igjen"); if (b) A.provIgjen(b.dataset.kilde); });
@@ -199,6 +206,9 @@
       if (!d || !d.Theme || !Array.isArray(d.Data)) return `${kilde}: mangler Theme/Data – er dette et svar fra gts.nve.no?`;
       if (!VIND.includes(d.Theme)) return `${kilde}: ${d.Theme} er ikke en av vindfilene (${VIND.join(", ")}).`;
       if (d.X !== p.ost || d.Y !== p.nord) return `${kilde}: filen gjelder N ${fmt(d.Y)} Ø ${fmt(d.X)}, ikke punktet N ${fmt(p.nord)} Ø ${fmt(p.ost)}.`;
+      if (typeof d.StartDate !== "string" || !/^\d{2}\.\d{2}\.\d{4}/.test(d.StartDate)) return `${kilde}: mangler gyldig StartDate – er dette et svar fra gts.nve.no?`;
+      const ulik = Object.values(vindFiler(p)).find(f => f.Theme !== d.Theme && (f.StartDate.slice(0, 10) !== d.StartDate.slice(0, 10) || f.Data.length !== d.Data.length));
+      if (ulik) return `${kilde}: perioden (fra ${d.StartDate.slice(0, 10)}, ${fmt(d.Data.length)} døgn) er ikke den samme som i filen ${VIND_NAVN[ulik.Theme]} (fra ${ulik.StartDate.slice(0, 10)}, ${fmt(ulik.Data.length)} døgn). Lagre alle vindfilene fra lenkene på nytt.`;
       const ny = Object.assign({}, vindFiler(p), { [d.Theme]: { Theme: d.Theme, StartDate: d.StartDate, NoDataValue: d.NoDataValue, X: d.X, Y: d.Y, Altitude: d.Altitude, Data: d.Data } });
       A.endre({ "temaer.vind.filer": ny });
       return null;
@@ -275,7 +285,7 @@
           else ny[d.id] = s;
         }
         k.el.querySelector(".felt-melding").textContent = feil.join(" ");
-        A.endre({ [`temaer.${k.id}.felt`]: ny });
+        A.endre({ [`temaer.${k.id}.felt`]: ny }, true);
       });
     });
   }
@@ -296,11 +306,11 @@
   let nesteId = 1;
   const idAv = o => { if (!o) return 0; if (!IDER.has(o)) IDER.set(o, nesteId++); return IDER.get(o); };
   function visResultat(k, p, st) {
-    const t = k.t, behov = venter(t);
-    const H = A.henting(), krever = t.krever || [], brukerKommune = krever.includes("varsler") || k.id === "framtid";
+    const t = k.t, behov = venter(t, p);
+    const H = A.henting(), krever = t.krever || [], vk = varselKilder(t, p), brukerKommune = krever.includes("varsler") || k.id === "framtid";
     const sig = behov ? "venter|" + behov.replace(/\d+ %/, "") : JSON.stringify([
       krever.some(x => MET_VAR.has(x)) || k.id === "framtid" ? idAv(A.metKlar()) : 0,
-      krever.includes("varsler") && H ? idAv(H.varsler) : 0,
+      vk.length && H && H.varsler ? [vk.map(x => idAv(H.varsler[x])), vk.map(x => (H.varsler.feil || {})[x] || ""), (H.varsler.feil || {}).alle || ""] : 0,
       brukerKommune ? [!!S.komm, !!S.kss] : 0,
       p.nord, p.ost, p.navn, p.skredtyper, p.krav, p.losne.hFra, p.losne.hTil, p.losne.celler, st.forventning, st.hoppetOver,
       st.felt || null, st.liste || null, k.id === "vind" ? VIND.map(x => vindFiler(p)[x] ? vindFiler(p)[x].Data.length : 0) : null]);
@@ -343,10 +353,13 @@
     k.status.textContent = STATUS[status] + (st.hoppetOver ? " · forventning hoppet over" : "");
     k.status.dataset.status = status;
     k.el.dataset.status = status;
-    if (k.forv) k.forv.disabled = vist;                       // låst når resultatet er vist, men kan leses
+    if (k.forv) {
+      k.forv.disabled = vist;                                 // låst når resultatet er vist, men kan leses
+      if (st.hoppetOver && k.forv.value) k.forv.value = "";   // hoppet over: ingen forventning vises
+    }
     if (t.forventning) k.el.querySelector(".spm").textContent = t.forventning.sporsmaal.replace(/\bT år\b/, `T = ${fmt(p.krav && tall(p.krav.T) ? p.krav.T : 100)} år`)
       + (p.krav ? "" : " (sikkerhetskrav er ikke valgt, T = 100 år)");
-    const behov = venter(t), harForv = !t.forventning || (st.forventning != null && st.forventning !== "");
+    const behov = venter(t, p), harForv = !t.forventning || (st.forventning != null && st.forventning !== "");
     k.vis.hidden = vist;
     if (k.hopp) { k.hopp.hidden = vist; k.hopp.disabled = !!behov; }
     k.vis.disabled = !harForv || !!behov;
@@ -439,6 +452,9 @@
     if (root.AVK2_KSS_GZ) V.lastKommuner(root.AVK2_KSS_GZ).then(k => { S.kss = k; vis(); }).catch(() => {});
   }
 
-  const api = { init, vis };
+  // Kalles når et prosjekt åpnes (også en fil med samme id): kortene bygges på nytt fra prosjektets tilstand.
+  function nullstill() { S.pid = null; }
+
+  const api = { init, vis, nullstill };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.AVKKort = api;
 })(typeof self !== "undefined" ? self : this);

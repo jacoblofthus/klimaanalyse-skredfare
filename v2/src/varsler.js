@@ -256,12 +256,13 @@
   // ---- mellomlager: resultat uten feil lagres i 30 døgn (IndexedDB i nettleseren; uten IndexedDB, som i Node, ikke lagret)
   const LAGER_DOGN = 30;
   // Kildene som faktisk hentes (som i hentVarslerFraNett): jord og sørpe gir jord + met, snø og sørpe gir sno.
-  const varselKilder = skredtyper => {
+  const kilderFor = skredtyper => {
     const har = t => skredtyper.includes(t), k = [];
     if (har("jord") || har("sorpe")) k.push("jord", "met");
     if (har("sno") || har("sorpe")) k.push("sno");
-    return k.join(",");
+    return k;
   };
+  const varselKilder = skredtyper => kilderFor(skredtyper).join(",");
   const LAGER_VERSJON = "v1";            // økes når formatet på resultatet endres
   const varselNokkel = (kommunenr, [lon, lat], skredtyper) =>
     `${LAGER_VERSJON}|${String(kommunenr).padStart(4, "0")}|${lon.toFixed(2)}|${lat.toFixed(2)}|${varselKilder(skredtyper)}`;
@@ -284,14 +285,19 @@
   // mellomlageret verken leses eller skrives; den som setter sammen resultatet, lagrer det med lagreVarsler.
   async function hentVarsler({ kommunenr, lonlat, skredtyper = [], kilder = null, hent = (u, o) => fetch(u, o), fremdrift, na = new Date(), forsok = 3, vent = 400, lager = IDB_LAGER } = {}) {
     if (kilder) return hentVarslerFraNett({ kommunenr, lonlat, skredtyper, kilder, hent, fremdrift, na, forsok, vent });
-    if (lager) {
-      let post = null;
-      try { post = await lager.hent(varselNokkel(kommunenr, lonlat, skredtyper)); } catch (e) {}
-      if (post && na.getTime() - post.t >= 0 && na.getTime() - post.t < LAGER_DOGN * 864e5) return post.v;
-    }
+    const lagret = await hentFraLager({ kommunenr, lonlat, skredtyper, na, lager });
+    if (lagret) return lagret;
     const ut = await hentVarslerFraNett({ kommunenr, lonlat, skredtyper, kilder: null, hent, fremdrift, na, forsok, vent });
     await lagreVarsler({ kommunenr, lonlat, skredtyper, na, lager }, ut);
     return ut;
+  }
+
+  // Mellomlagret resultat (yngre enn 30 døgn) for kommune, punkt og skredtyper, ellers null. Henter ingenting fra nett.
+  async function hentFraLager({ kommunenr, lonlat, skredtyper = [], na = new Date(), lager = IDB_LAGER } = {}) {
+    if (!lager) return null;
+    let post = null;
+    try { post = await lager.hent(varselNokkel(kommunenr, lonlat, skredtyper)); } catch (e) {}
+    return post && na.getTime() - post.t >= 0 && na.getTime() - post.t < LAGER_DOGN * 864e5 ? post.v : null;
   }
 
   // Lagrer et samlet varselresultat i mellomlageret (30 døgn), men bare når ingen kilde har feil.
@@ -318,6 +324,6 @@
     return ut;
   }
 
-  const api = { utm33TilLonLat, punktIPolygon, parseTerskel, tellMet, tellJordskred, tellSnoskred, regionerForKommune, hentVarsler, lagreVarsler, lastKommuner, finnKommunenr };
+  const api = { utm33TilLonLat, punktIPolygon, parseTerskel, tellMet, tellJordskred, tellSnoskred, regionerForKommune, hentVarsler, hentFraLager, lagreVarsler, kilderFor, lastKommuner, finnKommunenr };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.AVKVarsler = api;
 })(typeof self !== "undefined" ? self : this);

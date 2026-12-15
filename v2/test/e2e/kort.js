@@ -26,11 +26,11 @@ function verdi(k, aar, t, y, x) {
   return 1;
 }
 
-async function stubNett(page, kall, metSlipp) {
+async function stubNett(page, kall, metSlipp, jordSlipp) {
   await page.route(/^https?:/, r => r.abort());
   const json = fil => r => r.fulfill({ status: 200, contentType: 'application/json',
     headers: { 'access-control-allow-origin': '*' }, body: fs.readFileSync(path.join(FIK, fil)) });
-  await page.route(/api01\.nve\.no\/.*landslide/, json('nve_jord_1865_2020.json'));
+  await page.route(/api01\.nve\.no\/.*landslide/, async r => { await jordSlipp; return json('nve_jord_1865_2020.json')(r); });
   await page.route(/api01\.nve\.no\/.*avalanche/, json('nve_sno_3015_2023-01.json'));
   await page.route(/api\.met\.no\/weatherapi\/metalerts/, r => r.fulfill({ status: 500, headers: { 'access-control-allow-origin': '*' }, body: 'feil' }));
   await page.route(/thredds\.met\.no/, async route => {
@@ -52,9 +52,9 @@ async function klikkCelle(page, di, dj) {
   await page.mouse.click(b.x + pt.x, b.y + pt.y);
 }
 
-// Vindfilene fra NVE (døgn) for testpunktet, som versjon 1 har lagret i testpunkt.json.
+// Vindfilene fra NVE (døgn) for testpunktet (fikstur kopiert fra testpunkt.json i versjon 1), én fil per tema.
 function vindfiler() {
-  const tp = JSON.parse(fs.readFileSync('/home/user/av-klima/web/data/testpunkt.json', 'utf8')).themes;
+  const tp = JSON.parse(fs.readFileSync(path.join(FIK, 'nve_vind_testpunkt.json'), 'utf8'));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'avk2-vind-'));
   return ['windDirection10m24h06', 'windSpeed10m24h06', 'rrl'].map(t => {
     const f = path.join(dir, `${t}.json`);
@@ -73,11 +73,13 @@ const statuslinje = p => p.innerText('#statuslinje');
   const ctx = await b.newContext({ viewport: { width: 1400, height: 1000 }, deviceScaleFactor: 1, acceptDownloads: true });
   const p = await ctx.newPage();
   p.on('pageerror', e => feil.push(String(e)));
-  // «Failed to load resource» kommer fra stubbene (avbrutte kart-fliser og HTTP 500 fra api.met.no) og er forventet.
-  p.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) feil.push('konsoll: ' + m.text()); });
+  // Bare kjente stubbede feil er forventet: kartflisene fra wms.geonorge.no avbrytes, og api.met.no svarer 500.
+  const STUBBET = /^https:\/\/(wms\.geonorge\.no\/|api\.met\.no\/weatherapi\/metalerts\/)/;
+  p.on('console', m => { if (m.type() === 'error' && !(/Failed to load resource/.test(m.text()) && STUBBET.test(m.location().url || ''))) feil.push('konsoll: ' + m.text() + ' ' + (m.location().url || '')); });
   const kall = [];
   let slippMet; const metSlipp = new Promise(r => { slippMet = r; });
-  await stubNett(p, kall, metSlipp);
+  let slippJord; const jordSlipp = new Promise(r => { slippJord = r; });
+  await stubNett(p, kall, metSlipp, jordSlipp);
   await p.goto(SIDE);
 
   // ---------- starttrinn 1–3 (snøskred og jord- og flomskred, to celler)
@@ -117,8 +119,16 @@ const statuslinje = p => p.innerText('#statuslinje');
   assert.match(await p.innerText(dn), /Venter på klimadata \(\d+ %\)/);
   assert.ok(await p.isDisabled(`${dn} button.vis`), '.vis skal være deaktivert mens klimadata hentes');
   slippMet();
-  await p.waitForSelector('#henting-varsler.feil', { timeout: 60000 });
   await p.waitForFunction(() => AVKApp.henting() && AVKApp.henting().metFerdig, null, { timeout: 120000 });
+  // terskel venter bare på MET-varslene, ikke på jordskredvarslene fra NVE (holdes tilbake her)
+  await p.waitForFunction(() => AVKApp.henting().kilderFerdig && AVKApp.henting().kilderFerdig.has('met'), null, { timeout: 60000 });
+  assert.strictEqual(await p.evaluate(() => AVKApp.henting().varslerFerdig), false, 'jordskredvarslene skal fortsatt hentes');
+  assert.doesNotMatch(await p.innerText(kort('terskel')), /Venter på/);
+  assert.ok(await p.isEnabled(`${kort('terskel')} button.hopp`), 'terskel skal kunne vises når MET-varslene er ferdige');
+  assert.match(await p.innerText(kort('varsler')), /Venter på varsler fra NVE og MET/);
+  assert.ok(await p.isDisabled(`${kort('varsler')} button.vis`));
+  slippJord();
+  await p.waitForSelector('#henting-varsler.feil', { timeout: 60000 });
 
   // ---------- døgnnedbør: forventning før figur
   assert.ok(await p.isHidden(`${dn} .resultat`), '.resultat skal være skjult før forventning');
@@ -139,15 +149,27 @@ const statuslinje = p => p.innerText('#statuslinje');
   assert.ok(await p.isHidden(`${dn} button.vis`) && await p.isHidden(`${dn} button.hopp`));
   assert.strictEqual(await p.getAttribute(`${dn} textarea.vurdering`, 'placeholder'), 'Hva betyr dette for skredfarevurderingen? Skriv din egen vurdering.');
   await p.fill(`${dn} textarea.vurdering`, 'Min vurdering 123');
+  // lagring ved tastetrykk utsettes 500 ms, og skrives straks når feltet mister fokus
+  const lagret = () => p.evaluate(() => { const q = AVKTilstand.hentProsjekt(AVKApp.prosjekt().id); return q.temaer.doegnnedbor && q.temaer.doegnnedbor.vurdering; });
+  assert.notStrictEqual(await lagret(), 'Min vurdering 123', 'lagringen skal vente til tastingen stopper');
+  await p.evaluate(() => document.activeElement.blur());
+  assert.strictEqual(await lagret(), 'Min vurdering 123', 'lagringen skal skje når feltet mister fokus');
+  await p.fill(`${dn} textarea.vurdering`, 'Min vurdering 1234');
+  await p.waitForTimeout(800);
+  assert.strictEqual(await lagret(), 'Min vurdering 1234', 'lagringen skal skje 500 ms etter siste tastetrykk');
+  await p.fill(`${dn} textarea.vurdering`, 'Min vurdering 123');
   assert.match(await statuslinje(p), new RegExp(`^1 av ${n} temaer vurdert · 0 påbegynt · ${n - 1} ikke startet`));
   assert.match(await p.innerText(`${dn} .status`), /Vurdert/);
 
   // ---------- 3-døgns nysnø: hopp over forventning; motorRes fra de valgte cellene
   const ns = kort('nysno3');
   assert.match(await p.innerText(`${ns} .forventning`), /T = 50 år/);
+  await p.fill(`${ns} .forventning input`, '40');
   await p.click(`${ns} button.hopp`);
+  assert.strictEqual(await p.inputValue(`${ns} .forventning input`), '', 'feltet skal tømmes når forventningen hoppes over');
   await p.waitForSelector(`${ns} .resultat .js-plotly-plot`, { timeout: 15000 });
   const t3 = await p.evaluate(() => AVKApp.prosjekt().temaer.nysno3);
+  assert.strictEqual(t3.forventning, null);
   assert.strictEqual(t3.hoppetOver, true);
   assert.strictEqual(t3.vist, true);
   const rNs = await p.innerText(`${ns} .resultat`);
@@ -201,6 +223,10 @@ const statuslinje = p => p.innerText('#statuslinje');
   await p.fill(`${vd} .datakilde textarea.lim`, JSON.stringify({ Theme: 'rrl', X: 100000, Y: 7000000, StartDate: '01.01.2013 06:00:00', NoDataValue: -9999, Data: [1] }));
   assert.match(await p.innerText(`${vd} .datakilde`), /gjelder N 7\s000\s000 Ø 100\s000/);
   assert.strictEqual(await p.evaluate(() => AVKApp.prosjekt().temaer.vind.filer.rrl.Data.length > 1), true);
+  // fil for punktet, men med annen periode enn de andre vindfilene
+  await p.fill(`${vd} .datakilde textarea.lim`, JSON.stringify({ Theme: 'rrl', X: 262000, Y: 6870000, StartDate: '01.01.2013 06:00:00', NoDataValue: -9999, Data: [1, 2, 3] }));
+  assert.match(await p.innerText(`${vd} .datakilde`), /perioden \(fra 01\.01\.2013, 3 døgn\) er ikke den samme som i filen/);
+  assert.strictEqual(await p.evaluate(() => AVKApp.prosjekt().temaer.vind.filer.rrl.Data.length), 4748);
 
   // ---------- Flere temaer: legg til «Vær ved kjente skredhendelser»
   const flere = await p.$$eval('#flere-temaer button.legg-til', e => e.map(x => x.dataset.tema));
@@ -264,6 +290,16 @@ const statuslinje = p => p.innerText('#statuslinje');
   assert.ok(await p.isDisabled(`${dn} .forventning input`));
   assert.match(await statuslinje(p), new RegExp(`^1 av ${n + 1} temaer vurdert · 4 påbegynt · ${n - 4} ikke startet`));
   await p.waitForFunction(s => document.querySelectorAll(s + ' .resultat .js-plotly-plot').length === 3, vd, { timeout: 15000 });
+  // prosjektfil med samme id og annen vurdering: kortene viser filens tekst, og neste tastetrykk bygger på filen
+  const fra = await p.evaluate(() => { const q = AVKTilstand.oppdater(AVKApp.prosjekt(), 'temaer.doegnnedbor.vurdering', 'Vurdering fra fil');
+    return AVKTilstand.tilJson(AVKTilstand.oppdater(q, 'temaer.korttid.felt', Object.assign({}, q.temaer.korttid.felt, { stasjon: 'Filby' }))); });
+  p.once('dialog', d => d.accept());
+  await p.setInputFiles('#pm-fil', { name: 'prosjekt.json', mimeType: 'application/json', buffer: Buffer.from(fra) });
+  await p.waitForFunction(s => document.querySelector(s + ' textarea.vurdering') && document.querySelector(s + ' textarea.vurdering').value === 'Vurdering fra fil', dn, { timeout: 15000 });
+  assert.strictEqual(await p.inputValue(`${kort('korttid')} input[data-felt=stasjon]`), 'Filby');
+  await p.fill(`${kort('korttid')} input[data-felt=ivfMm]`, '30');
+  assert.deepStrictEqual(await p.evaluate(() => [AVKApp.prosjekt().temaer.doegnnedbor.vurdering, AVKApp.prosjekt().temaer.korttid.felt.stasjon]), ['Vurdering fra fil', 'Filby']);
+  await p.waitForSelector(`${hd} button.fjern`, { timeout: 15000 });
   // fjern et tilvalgt tema: vurderingen beholdes i prosjektet
   await p.click(`${hd} button.fjern`);
   assert.strictEqual(await p.locator(hd).count(), 0);

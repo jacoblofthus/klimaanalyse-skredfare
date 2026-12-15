@@ -259,3 +259,16 @@ test("Review 3: hentVarsler med kilder henter bare den kilden, uten mellomlager;
   await V.lagreVarsler({ kommunenr: "1866", lonlat: OSLO, skredtyper: ["jord"], na: NA, lager }, a);
   assert.equal(m.size, 1);
 });
+
+test("kilderFor og hentFraLager (henting kilde for kilde i appen)", async () => {
+  assert.deepEqual(V.kilderFor(["jord"]), ["jord", "met"]);
+  assert.deepEqual(V.kilderFor(["sno", "stein"]), ["sno"]);
+  assert.deepEqual(V.kilderFor(["sorpe"]), ["jord", "met", "sno"]);
+  const m = new Map(), lager = { hent: async k => m.get(k) || null, lagre: async (k, post) => { m.set(k, post); } };
+  const opt = { kommunenr: "1865", lonlat: OSLO, skredtyper: ["jord"], na: NA, lager };
+  assert.equal(await V.hentFraLager(opt), null);
+  const ut = { feil: {}, jord: { perAar: {} }, met: { perAar: {}, terskler: [] } };
+  await V.lagreVarsler(opt, ut);
+  assert.deepEqual(await V.hentFraLager(opt), ut);
+  assert.equal(await V.hentFraLager({ ...opt, na: new Date(NA.getTime() + 31 * 864e5) }), null);
+});
