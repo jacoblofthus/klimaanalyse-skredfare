@@ -802,6 +802,7 @@ td.v,th.v{text-align:left;white-space:normal}
 .feilboks p{margin:10px 0 0;font-size:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .feilboks p.feil{color:var(--rod)}
 .feilboks p.hentet-igjen{color:var(--dim)}
+.feilboks p.utdatert{font-weight:600}
 .kort .resultat{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
 .kort .resultat h4,.datakilde h4{font-size:14px;margin:14px 0 4px}
 .kort .venter{color:var(--dim);font-size:14px}
@@ -31855,7 +31856,7 @@ MAX: 9026 };
       const l = p.losne;
       const f = l.felt;
       const feltOk = !!f && tall(f.arealKm2) && f.arealKm2 > 0 && VARIGHETER.includes(f.varighet);
-      return tall(l.hFra) && tall(l.hTil) && l.celler.length > 0 && (!p.skredtyper.includes("jord") || feltOk);
+      return tall(l.hFra) && tall(l.hTil) && l.hFra <= l.hTil && l.celler.length > 0 && (!p.skredtyper.includes("jord") || feltOk);
     }
     return false;
   }
@@ -31876,7 +31877,11 @@ MAX: 9026 };
       : Object.entries(register).map(([id, t]) => [t.id || id, t]);
     const valg = p.tilvalg || [];
     return poster
-      .filter(([id, t]) => p.skredtyper.some(st => t.skredtyper && t.skredtyper[st] === "std") || valg.includes(id))
+      .filter(([id, t]) => {
+        const type = st => (t.skredtyper && t.skredtyper[st]) || "";
+        // Tilvalg teller bare for temaer som hører til en valgt skredtype; tilvalg beholdes når skredtypen velges bort.
+        return p.skredtyper.some(st => type(st) === "std") || (valg.includes(id) && p.skredtyper.some(st => type(st) === "std" || type(st) === "valg"));
+      })
       .map(([id]) => id);
   }
 
@@ -32599,7 +32604,9 @@ MAX: 9026 };
         for (const f of (d && d.features) || []) if (f.properties && (f.properties.event === "rain" || f.properties.event === "rainFlood") && punktIPolygon(lonlat, f.geometry)) treff.push(f);
       } catch (e) {
         // MET-arkivet svarer 400 (uten CORS-header, så nettleseren melder TypeError «Failed to fetch») for måneder det
-        // ikke har lagt ut ennå. Enhver feil teller som manglende måned; feil settes bare hvis mer enn halvparten svikter.
+        // ikke har lagt ut ennå. Enhver feil teller her som manglende måned; etter ett nytt forsøk godtas bare en
+        // sammenhengende hale av manglende måneder etter siste vellykkede måned. Hull før den, eller at alle måneder
+        // feiler, gir feil for hele MET-kilden (se under).
         feilet.add(p);
       }
       if (fremdrift) fremdrift({ kilde: "met", ferdig: ++ferdig, totalt: perioder.length });
@@ -32741,6 +32748,7 @@ MAX: 9026 };
 
   // ---------------------------------------------------------------- kilder (alle med direkte https-lenke)
   const KILDE = {
+    kartverket: { tekst: "Kartverket. Topografisk norgeskart (WMS-tjenesten topo, wms.geonorge.no), brukt som bakgrunnskart i verktøyet. Lisens CC BY 4.0.", url: "https://www.kartverket.no/" },
     senorge: { tekst: "MET Norge. seNorge_2018 (nedbør og temperatur) og seNorge_snow (snø, vanntilførsel og snøsmelting), thredds.met.no. Lisens CC BY 4.0.", url: "https://thredds.met.no/thredds/catalog/senorge/catalog.html" },
     lussana: { tekst: "Lussana, C., Tveito, O. E., Dobler, A. og Tunheim, K. (2019). seNorge_2018, daily precipitation and temperature datasets over Norway. Earth System Science Data, 11, 1531–1551.", url: "https://doi.org/10.5194/essd-11-1531-2019" },
     veileder: { tekst: "NVE. Utredning av sikkerhet mot skred i bratt terreng. Digital veileder, veiledere.nve.no.", url: "https://veiledere.nve.no/utredning-av-sikkerhet-mot-skred-i-bratt-terreng/" },
@@ -33046,10 +33054,10 @@ MAX: 9026 };
     const terskler = [];
     if (!varsler || (varsler.feil && varsler.feil.met)) ut.fakta.push("Varsler fra MET kunne ikke hentes.");
     else if (varsler.met) {
-      const mt = metTerskler(varsler), til = sisteAar(na);
-      if (!mt.length) ut.fakta.push(`Ingen MET-farevarsler på gult nivå for regn per 24 t dekker punktet fra januar 2019 til ${til}.`);
+      const mt = metTerskler(varsler), til = sisteAar(na), D = varsler.met.dekket && varsler.met.dekket.til ? varsler.met.dekket : null;
+      if (!mt.length) ut.fakta.push(`Ingen MET-farevarsler på gult nivå for regn per 24 t dekker punktet ${D ? `i perioden ${D.fra} til ${D.til}` : `fra januar 2019 til ${til}`}.`);
       for (const t of mt) terskler.push({ mm: t.mm, navn: `${fmt(t.mm)} mm/24 t (MET gult nivå)`,
-        tekst: `Terskel ${fmt(t.mm)} mm/24 t (METs gule nivå for regn i området, ${fmt(t.n)} varsler 2019–${til}).` });
+        tekst: `Terskel ${fmt(t.mm)} mm/24 t (METs gule nivå for regn i området, ${fmt(t.n)} varsler ${D ? `${D.fra} til ${D.til}` : `2019–${til}`}).` });
     } else ut.fakta.push("Varsler fra MET er ikke hentet.");
     const an = A.aarsnormal(rr, t0);
     if (tall(an)) {
@@ -33246,6 +33254,7 @@ MAX: 9026 };
     if (har("sno") || har("sorpe")) {
       kilder.push(KILDE.nveSno);
       const N = vis("sno");
+      if (N) ut.fakta.push("Snøskredregion er funnet via kommunen punktet ligger i; en kommune kan ligge delvis i regionen.");
       if (N && N.utenforRegion) ut.fakta.push("Ingen snøskredvarsling for området. Antall døgn med faregrad 4 eller 5 er 0.");
       else if (N) {
         const naa = na || new Date(), siste = naa.getMonth() >= 8 ? naa.getFullYear() + 1 : naa.getFullYear();
@@ -33322,7 +33331,7 @@ MAX: 9026 };
         const spor = [{ type: "bar", x, y: idx.map(i => rr[i]), name: "Nedbør rr (mm)", marker: { color: P.BLA } }];
         if (s.fsw) spor.push({ type: "bar", x, y: idx.map(i => s.fsw[i]), name: "Nysnø fsw (mm)", marker: { color: P.HNW } });
         if (s.tg) spor.push({ type: "scatter", mode: "lines+markers", x, y: idx.map(i => s.tg[i]), name: "Temperatur (°C)", yaxis: "y2", line: { color: P.ROD } });
-        ut.figurer.push({ id: `hendelse-${h.dato}`, data: spor, layout: lay(`Døgnverdier rundt ${datoTekst(h.dato)}`, { barmode: "group", xaxis: akse(""), yaxis: akse("mm", { rangemode: "tozero" }),
+        ut.figurer.push({ id: `hendelse-${h.dato}`, data: spor, layout: lay(`Døgnverdier rundt ${datoTekst(h.dato)}`, { barmode: "group", xaxis: akse("", { type: "date", tickformat: "%d.%m.", hoverformat: "%d.%m.%Y" }), yaxis: akse("mm", { rangemode: "tozero" }),
           yaxis2: akse("Temperatur (°C)", { overlaying: "y", side: "right", showgrid: false, zeroline: true, zerolinecolor: "#999" }),
           shapes: [{ type: "line", xref: "x", yref: "paper", x0: h.dato, x1: h.dato, y0: 0, y1: 1, line: { color: "#999", dash: "dash", width: 1 } }] }) });
       }
@@ -33348,6 +33357,8 @@ MAX: 9026 };
     "Vær: reduserende tendens, mer regn på snø, men totalt mye mindre snødekket areal og kortere periode med snødekke (Jaedicke mfl. 2022, tabell 2-1).",
     "Snødekke: reduserende tendens, mindre areal som er dekket av snø og kortere varighet av snødekket (Jaedicke mfl. 2022, tabell 2-1).",
   ];
+  /** hoydebaand(note) -> "600–900" | null: høydebåndet klimaprofilen oppgir for en indeks. */
+  const hoydebaand = note => { const m = String(note || "").match(/arealet\s+som\s+ligger\s+(\d+\s*[–-]\s*\d+)\s+meter\s+over\s+havet/); return m ? m[1].replace(/\s*[–-]\s*/, "–") : null; };
   const rensMd = s => String(s).replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/\*\*?([^*]+)\*\*?/g, "$1").replace(/ /g, " ").replace(/\s+/g, " ").trim();
   function byggFramtid({ met, prosjekt, klimaprofil }) {
     const kilder = [KILDE.kssProfil, KILDE.senorge, KILDE.lussana];
@@ -33356,13 +33367,17 @@ MAX: 9026 };
     const kp = klimaprofil && klimaprofil.kommune ? klimaprofil : null;
     if (kp) {
       const K = kp.kommune, F = kp.fylke, key = K.key || {};
-      ut.fakta.push(`Klimaprofilen for ${K.navn} kommune (Norsk klimaservicesenter, oppdatert ${K.oppdatert || "uten dato"}) viser endring fra 1991–2020 til 2071–2100 for et høyt utslippsscenario (SSP3-7.0). Kommunetallene gjelder arealet 0–300 moh.`);
+      ut.fakta.push(`Klimaprofilen for ${K.navn} kommune (Norsk klimaservicesenter, oppdatert ${K.oppdatert || "uten dato"}) viser endring fra 1991–2020 til 2071–2100 for et høyt utslippsscenario.`);
       if (key.temperature) ut.fakta.push(`Årsmiddeltemperaturen endres med ${rensMd(key.temperature[1])} (klimaprofilen).`);
       if (key.precipitation) ut.fakta.push(`Årsnedbøren endres med ${rensMd(key.precipitation[1])} (klimaprofilen).`);
       if (key.snow && key.snow[1]) ut.fakta.push(`${rensMd(key.snow[0])} ${rensMd(key.snow[1])} (klimaprofilen: ${rensMd(key.snow[2] || "").toLowerCase()}).`);
-      const rad = id => { const t = K.tall && K.tall[id]; if (!t || !Array.isArray(t.v)) return null; const d = rensMd(t.def || ""); return [`${rensMd(t.tittel).replace("nebør", "nedbør")}${d ? ` (${d})` : ""}, ${rensMd(t.enhet)}`, ...t.v.map(rensMd)]; };
-      const rader = ["tas0lt", "dzc", "pr20mm", "pr997", "swe120ge"].map(rad).filter(r => r && r.length === 4);
-      if (rader.length) ut.tabeller.push({ tittel: `Klimaindekser for ${K.navn} kommune (0–300 moh.), høyt utslippsscenario. Framtidsverdier er spenn mellom 10- og 90-persentil (Norsk klimaservicesenter).`,
+      const ider = ["tas0lt", "dzc", "pr20mm", "pr997", "swe120ge"].filter(id => { const t = K.tall && K.tall[id]; return t && Array.isArray(t.v) && t.v.length === 3; });
+      const baand = ider.map(id => hoydebaand(K.tall[id].note));
+      const felles = baand.length && baand.every(b => b && b === baand[0]) ? baand[0] : null;
+      const rader = ider.map((id, i) => { const t = K.tall[id], d = rensMd(t.def || "");
+        return [`${rensMd(t.tittel).replace("nebør", "nedbør")}${d ? ` (${d})` : ""}${!felles && baand[i] ? `, arealet ${baand[i]} moh.` : ""}, ${rensMd(t.enhet)}`, ...t.v.map(rensMd)]; });
+      if (felles) ut.fakta.push(`Klimaindeksene i tabellen gjelder arealet ${felles} moh. i kommunen (klimaprofilen).`);
+      if (rader.length) ut.tabeller.push({ tittel: `Klimaindekser for ${K.navn} kommune${felles ? ` (${felles} moh.)` : ""}, høyt utslippsscenario. Framtidsverdier er spenn mellom 10- og 90-persentil (Norsk klimaservicesenter).`,
         kolonner: ["Indeks", "1991–2020", "2041–2070", "2071–2100"], rader });
       if (key.skred && key.skred.length) ut.tabeller.push({ tittel: `Forventet utvikling for skredtyper i ${K.navn} kommune, sitert fra klimaprofilen (Norsk klimaservicesenter)`,
         kolonner: ["Skredtype", "Klimaprofilens tekst"], rader: key.skred.map(([t, h]) => [rensMd(t), rensMd(h)]) });
@@ -33465,7 +33480,7 @@ MAX: 9026 };
 <script>/* Temakort: forventning → figur og fakta → vurdering for hvert aktivt tema, «Flere temaer», statuslinjen og
    den samlede kildelisten. Kortene bygges én gang per tema og oppdateres på stedet, så fokus og skriving i
    tekstfeltene ikke forstyrres. Verktøyets tekst er bare fakta; vurderingen skriver brukeren.
-   app.js kobler til med AVKKort.init({prosjekt, henting, metKlar, endre, provIgjen, synlig, kommuner}) og kaller vis(). */
+   app.js kobler til med AVKKort.init({prosjekt, henting, metKlar, utdatert, hentNyeValg, endre, provIgjen, synlig, kommuner}) og kaller vis(). */
 (function (root) {
   "use strict";
   const T = root.AVKTilstand, Tem = root.AVKTemaer, V = root.AVKVarsler, K = root.AVKlima;
@@ -33507,7 +33522,7 @@ MAX: 9026 };
   function motorRes(met, p) {
     if (!met || !K || !K.analyser) return null;
     const filer = vindFiler(p);
-    const nokkel = JSON.stringify([p.nord, p.ost, p.navn, p.losne.celler, VIND.map(t => filer[t] ? `${filer[t].StartDate}:${filer[t].Data.length}` : "")]);
+    const nokkel = JSON.stringify([p.nord, p.ost, p.navn, p.losne.celler, VIND.map(t => filer[t] ? `${filer[t].StartDate}:${(filer[t].Data || []).length}` : "")]);
     let m = S.motor.get(met);
     if (!m) S.motor.set(met, m = new Map());
     if (m.has(nokkel)) return m.get(nokkel);
@@ -33537,8 +33552,18 @@ MAX: 9026 };
 
   // Varselkildene temaet bygger på: terskel bare MET, varselhistorikken alle kildene for skredtypene.
   const varselKilder = (t, p) => !(t.krever || []).includes("varsler") ? [] : t.id === "terskel" ? ["met"] : V.kilderFor(p.skredtyper);
-  // Tekst når kortet venter på data som hentes, ellers null.
+  // Tekst når temaet bygger på hentede data, men hentingen gjelder et annet punkt eller andre skredtyper enn p, ellers null.
+  function utdatert(t, p) {
+    const H = A.henting();
+    if (!H || !A.utdatert || !A.utdatert(p)) return null;
+    if (!(t.krever || []).some(k => MET_VAR.has(k)) && !varselKilder(t, p).length) return null;
+    return H.nord !== p.nord || H.ost !== p.ost ? "Klimadata er hentet for et annet punkt. Hent data for de nye valgene."
+      : "Klimadata er hentet for andre skredtyper. Hent data for de nye valgene.";
+  }
+  // Tekst når kortet venter på data som hentes (eller må hentes på nytt), ellers null.
   function venter(t, p) {
+    const u = utdatert(t, p);
+    if (u) return u;
     const H = A.henting(), krever = t.krever || [];
     if (krever.some(k => MET_VAR.has(k))) {
       if (!H || !H.metFerdig) return `Venter på klimadata (${H ? H.pst || 0 : 0} %)`;
@@ -33653,7 +33678,10 @@ MAX: 9026 };
     });
     el.querySelector("button.eksporter-tema").addEventListener("click", () => document.dispatchEvent(new CustomEvent("avk2-eksporter", { detail: { temaer: [id] } })));
     k.fjern.addEventListener("click", () => { const p = A.prosjekt(); A.endre({ tilvalg: (p.tilvalg || []).filter(x => x !== id) }); });
-    k.feilboks.addEventListener("click", e => { const b = e.target.closest("button.prov-igjen"); if (b) A.provIgjen(b.dataset.kilde); });
+    k.feilboks.addEventListener("click", e => {
+      const b = e.target.closest("button.prov-igjen"); if (b) A.provIgjen(b.dataset.kilde);
+      if (e.target.closest("button.hent-nye") && A.hentNyeValg) A.hentNyeValg();
+    });
     if (id === "vind") kobleVind(k, p);
     if (id === "hendelser") kobleHendelser(k);
     if (t.felt) kobleFelt(k, p);
@@ -33671,8 +33699,10 @@ MAX: 9026 };
       if (!VIND.includes(d.Theme)) return `${kilde}: ${d.Theme} er ikke en av vindfilene (${VIND.join(", ")}).`;
       if (d.X !== p.ost || d.Y !== p.nord) return `${kilde}: filen gjelder N ${fmt(d.Y)} Ø ${fmt(d.X)}, ikke punktet N ${fmt(p.nord)} Ø ${fmt(p.ost)}.`;
       if (typeof d.StartDate !== "string" || !/^\d{2}\.\d{2}\.\d{4}/.test(d.StartDate)) return `${kilde}: mangler gyldig StartDate – er dette et svar fra gts.nve.no?`;
-      const ulik = Object.values(vindFiler(p)).find(f => f.Theme !== d.Theme && (f.StartDate.slice(0, 10) !== d.StartDate.slice(0, 10) || f.Data.length !== d.Data.length));
-      if (ulik) return `${kilde}: perioden (fra ${d.StartDate.slice(0, 10)}, ${fmt(d.Data.length)} døgn) er ikke den samme som i filen ${VIND_NAVN[ulik.Theme]} (fra ${ulik.StartDate.slice(0, 10)}, ${fmt(ulik.Data.length)} døgn). Lagre alle vindfilene fra lenkene på nytt.`;
+      // Lagrede filer (fra eldre prosjektfiler) kan mangle StartDate eller Data; da sammenlignes de som tomme.
+      const start = f => String(f.StartDate || "").slice(0, 10), lengde = f => (Array.isArray(f.Data) ? f.Data.length : 0);
+      const ulik = Object.values(vindFiler(p)).find(f => f && f.Theme !== d.Theme && (start(f) !== start(d) || lengde(f) !== lengde(d)));
+      if (ulik) return `${kilde}: perioden (fra ${start(d)}, ${fmt(lengde(d))} døgn) er ikke den samme som i filen ${VIND_NAVN[ulik.Theme] || ulik.Theme} (${start(ulik) ? `fra ${start(ulik)}` : "startdato mangler"}, ${fmt(lengde(ulik))} døgn). Lagre alle vindfilene fra lenkene på nytt.`;
       const ny = Object.assign({}, vindFiler(p), { [d.Theme]: { Theme: d.Theme, StartDate: d.StartDate, NoDataValue: d.NoDataValue, X: d.X, Y: d.Y, Altitude: d.Altitude, Data: d.Data } });
       A.endre({ "temaer.vind.filer": ny });
       return null;
@@ -33832,13 +33862,15 @@ MAX: 9026 };
     k.vis.hidden = vist;
     if (k.hopp) { k.hopp.hidden = vist; k.hopp.disabled = !!behov; }
     k.vis.disabled = !harForv || !!behov;
-    k.hjelp.textContent = vist ? "" : behov || (!harForv ? "Svar på spørsmålet før figur og fakta vises, eller hopp over forventningen." : "");
+    const ny = utdatert(t, p);                              // meldingen står i feilboksen med knapp, ikke også her
+    k.hjelp.textContent = vist || ny ? "" : behov || (!harForv ? "Svar på spørsmålet før figur og fakta vises, eller hopp over forventningen." : "");
     k.fjern.hidden = !aktivViaTilvalg;
     // feil per kilde (Review 3)
-    const feil = feilFor(t, p), sigFeil = JSON.stringify(feil);
+    // data hentet for et annet punkt eller andre skredtyper: melding og knapp for ny henting i stedet for feil fra den hentingen
+    const feil = ny ? [] : feilFor(t, p), sigFeil = JSON.stringify([ny, feil]);
     if (sigFeil !== k.sigFeil) {
       k.sigFeil = sigFeil;
-      k.feilboks.innerHTML = feil.map(f => f.henter
+      k.feilboks.innerHTML = ny ? `<p class="utdatert">${esc(ny)} <button type="button" class="hent-nye">Hent data for de nye valgene</button></p>` : feil.map(f => f.henter
         ? `<p class="hentet-igjen">Henter ${esc(KILDENAVN[f.kilde])} på nytt …</p>`
         : `<p class="feil">Kunne ikke hente ${esc(KILDENAVN[f.kilde])}. Prøv igjen. <button type="button" class="prov-igjen" data-kilde="${f.kilde}">Hent på nytt</button></p>`).join("");
     }
@@ -33879,6 +33911,7 @@ MAX: 9026 };
       try { k = Tem.byggTema(id, { prosjekt: p, na: new Date() }).kilder; } catch (e) {}
       for (const x of k) if (!sett.has(x.url + x.tekst)) { sett.add(x.url + x.tekst); liste.push(x); }
     }
+    liste.push(Tem.KILDE.kartverket);                        // kartet brukes alltid (punkt og cellevalg)
     $("kildeliste").innerHTML = liste.map(kildeHtml).join("");
   }
 
@@ -33924,8 +33957,8 @@ MAX: 9026 };
   // Kalles når et prosjekt åpnes (også en fil med samme id): kortene bygges på nytt fra prosjektets tilstand.
   function nullstill() { S.pid = null; }
 
-  // ctxFor, forventningTekst og venter brukes også av Word-eksporten, så dokumentet viser de samme tallene som kortene.
-  const api = { init, vis, nullstill, ctxFor, forventningTekst, venter };
+  // ctxFor, forventningTekst, venter og utdatert brukes også av Word-eksporten, så dokumentet viser de samme tallene som kortene.
+  const api = { init, vis, nullstill, ctxFor, forventningTekst, venter, utdatert };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.AVKKort = api;
 })(typeof self !== "undefined" ? self : this);
 </script>
@@ -34045,7 +34078,7 @@ MAX: 9026 };
 
   function vis() {
     const p = S.p, f1 = T.starttrinnFerdig(p, 1), f2 = T.starttrinnFerdig(p, 2);
-    const punkt = gyldigPunkt(p.nord, p.ost), endret = S.henting && S.henting.nokkel !== nokkel(p);
+    const punkt = gyldigPunkt(p.nord, p.ost), endret = utdatert(p);
     $("ferdig-1").disabled = !f1 || S.starter;
     $("ferdig-1").textContent = endret ? "Hent data for de nye valgene" : "Gå videre til krav";
     $("ferdig-1-hjelp").textContent =
@@ -34287,6 +34320,15 @@ MAX: 9026 };
     return true;
   }
 
+  // Knappen «Hent data for de nye valgene» i temakortene: ny henting for punktet og skredtypene som er valgt nå.
+  async function hentNyeValg() {
+    if (!T.starttrinnFerdig(S.p, 1) || S.starter || !utdatert()) return;
+    $("punkt-melding").textContent = "";
+    S.starter = true; vis();
+    try { await startHentingHvisLand(); } finally { S.starter = false; }
+    vis();
+  }
+
   async function ferdig1() {
     if (!T.starttrinnFerdig(S.p, 1) || S.starter) return;
     $("punkt-melding").textContent = "";
@@ -34310,6 +34352,8 @@ MAX: 9026 };
   // ---------- starttrinn 3: løsneområde
   // Forventning om spennet først, så spenntabell og raster, så cellevalg i kartet. Celler lagres som {i, j} = (ci, cj).
   const VINDU = 3;                                                  // 7 × 7 km rundt punktets celle, som MET-hentingen
+  // Ruling 16: cellevalget er begrenset til vinduet som MET-hentingen dekker.
+  const CELLEGRENSE = `Celler kan velges innenfor ${VINDU} km fra punktet (${2 * VINDU + 1} × ${2 * VINDU + 1} celler). Flytt punktet hvis løsneområdet ligger lenger unna.`;
   const celleAv = (nord, ost) => [Math.ceil(ost / 1000) - 1, Math.ceil(nord / 1000) - 1];
   const SKALA = ["#f7fbff", "#deebf7", "#c6dbef", "#9ecae1", "#6baed6", "#4292c6", "#2171b5", "#08519c", "#08306b"];
   const fargeAv = t => { const k = Math.max(0, Math.min(1, t)) * (SKALA.length - 1), i = Math.floor(k), f = k - i;
@@ -34347,9 +34391,12 @@ MAX: 9026 };
     if (!m.has(T)) m.set(T, A.doegnnedborT(met, T));
     return m.get(T);
   }
+  // Hentingen gjelder et annet punkt eller andre skredtyper enn prosjektet (p) har nå.
+  const utdatert = (p = S.p) => !!S.henting && S.henting.nokkel !== nokkel(p);
+  // MET-data bare når de er hentet for punktet og skredtypene prosjektet har nå (ellers stille hull i temaene).
   function metKlar() {
-    const H = S.henting, p = S.p;
-    return H && H.metFerdig && !H.metFeil && H.met && H.nord === p.nord && H.ost === p.ost ? H.met : null;
+    const H = S.henting;
+    return H && H.metFerdig && !H.metFeil && H.met && !utdatert() ? H.met : null;
   }
   // Rastervalg ut fra skredtyper: nysnø for snøskred, nedbør for sørpe, jord og stein, døgnnedbør når temaet er aktivt.
   function rasterValg(p) {
@@ -34398,7 +34445,7 @@ MAX: 9026 };
     const c = cellePaa(latlng);
     if (!c) return;
     if (!S.spennVist) { kart3Melding("Svar på spørsmålet om spennet og trykk «Vis spennet» før du velger celler."); return; }
-    if (Math.abs(c.di) > VINDU || Math.abs(c.dj) > VINDU) { kart3Melding(`Celler kan velges innenfor ${2 * VINDU + 1} × ${2 * VINDU + 1} km rundt punktets celle, der klimadata hentes.`); return; }
+    if (Math.abs(c.di) > VINDU || Math.abs(c.dj) > VINDU) { kart3Melding(CELLEGRENSE); return; }
     if (!S.R || !rasterCelle(S.R, c.i, c.j)) { kart3Melding("Cellen har ikke data (sjø eller utenfor Norge)."); return; }
     kart3Melding("");
     const liste = S.p.losne.celler, k = liste.findIndex(x => x.i === c.i && x.j === c.j);
@@ -34553,7 +34600,7 @@ MAX: 9026 };
     $("vis-spenn").disabled = !l.forventningSpenn || S.spennVist;
     $("vis-spenn-hjelp").textContent = S.spennVist ? "Spennet vises under kartet. Klikk på celler i kartet for å velge dem." : l.forventningSpenn ? "Trykk for å se spennet og fargene i kartet." : "Svar på spørsmålet før spennet vises.";
     $("kart3-hjelp").textContent = S.spennVist
-      ? `Klikk på en celle for å velge eller fjerne den. Valgte celler har tykk oransje kant. Den røde ruten er punktets celle. Utsnitt ${2 * VINDU + 1} × ${2 * VINDU + 1} km.`
+      ? `Klikk på en celle for å velge eller fjerne den. Valgte celler har tykk oransje kant. Den røde ruten er punktets celle. ${CELLEGRENSE}`
       : `Den røde ruten er punktets celle. Rutenettet viser ${2 * VINDU + 1} × ${2 * VINDU + 1} km rundt den. Verdier og cellevalg kommer når spennet er vist.`;
     const celler = vinduCeller(S.rpar, Tn), vlg = valgteIVindu(celler);
     tegnKart3(S.rpar, Tn, celler);
@@ -34572,7 +34619,7 @@ MAX: 9026 };
     $("felt-blokk").hidden = !jord;
     if (jord && !$("varighet-fakta").innerHTML) $("varighet-fakta").innerHTML = varighetHtml();
     // ferdig
-    const ferdig = T.starttrinnFerdig(p, 3) && !hFeil, f = l.felt || {};
+    const ferdig = T.starttrinnFerdig(p, 3), f = l.felt || {};
     $("ferdig-3").disabled = !ferdig;
     const mangler = [];
     if (!tall(l.hFra) || !tall(l.hTil)) mangler.push("høyde fra og til");
@@ -34711,7 +34758,7 @@ MAX: 9026 };
     $("pm-apne-fil").addEventListener("click", () => $("pm-fil").click());
     $("pm-fil").addEventListener("change", e => { const f = e.target.files[0]; e.target.value = ""; if (f) aapneFil(f); });
     initTrinn3();
-    if (Kort) Kort.init({ prosjekt: () => S.p, henting: () => S.henting, metKlar, endre, provIgjen: provIgjenKilde,
+    if (Kort) Kort.init({ prosjekt: () => S.p, henting: () => S.henting, metKlar, utdatert, hentNyeValg, endre, provIgjen: provIgjenKilde,
       synlig: () => S.aapnet >= 4, kommuner });
 
     let p = null;
@@ -34742,6 +34789,8 @@ MAX: 9026 };
   const FIGURFEIL = "Figuren kunne ikke lages.";
   const SPENNFEIL = "Spenntabellen kunne ikke lages.";
   const VENTER = "Klimadata var ikke ferdig hentet da filen ble laget.";
+  const UTDATERT = "Klimadata var ikke hentet for valgte skredtyper da filen ble laget.";
+  const UTDATERT_PUNKT = "Klimadata var ikke hentet for valgt punkt da filen ble laget.";
   const MAKS_FILNAVN = 120;
   const SKREDNAVN = { sno: "snøskred", sorpe: "sørpeskred", jord: "jord- og flomskred", stein: "steinsprang" };
   const VARIGHET = { "1-3t": "1–3 timer", "6-24t": "6–24 timer", "1-3d": "1–3 døgn" };
@@ -34852,6 +34901,7 @@ MAX: 9026 };
     if (p.krav) ut.push(p.krav.kilde === "TEK17" ? K.tek17 : K.n200);
     if (G && G.spenn && G.spenn.length) ut.push(K.senorge);
     if (p.skredtyper.includes("jord")) ut.push(K.nve11);
+    ut.push(K.kartverket);                                   // kartet brukes alltid (punkt og cellevalg)
     return ut;
   }
 
@@ -34864,7 +34914,9 @@ MAX: 9026 };
       let r = null, feil = null;
       try { r = o.bygg(id); } catch (e) { feil = e; }
       if (r) kilder.push(...r.kilder);
-      if (o.venter && o.venter(id)) ut.push(W.avsnitt([W.gulRun(VENTER)]));
+      const ny = o.utdatert && o.utdatert(id);
+      if (ny) ut.push(W.avsnitt([W.gulRun(ny === "punkt" ? UTDATERT_PUNKT : UTDATERT)]));
+      else if (o.venter && o.venter(id)) ut.push(W.avsnitt([W.gulRun(VENTER)]));
       if (feil) ut.push(W.avsnitt(`Figur og fakta kunne ikke lages for temaet: ${feil.message || feil}`));
       else {
         const forv = o.forventning(t, st, r);
@@ -34924,7 +34976,9 @@ MAX: 9026 };
     const Kort = root.AVKKort, App = root.AVKApp;
     return { bygg: id => Tem.byggTema(id, Kort.ctxFor(p, id)), forventning: Kort.forventningTekst,
       grunnlag: App && App.grunnlag ? App.grunnlag(p) : null, bilde: plotBilde,
-      venter: id => !!(Kort.venter && Kort.venter(Tem.temaFor(id), p)) };
+      venter: id => !!(Kort.venter && Kort.venter(Tem.temaFor(id), p)),
+      // "punkt" når hentingen gjelder et annet punkt, "skredtyper" når den gjelder andre skredtyper, ellers null
+      utdatert: id => { const u = Kort.utdatert && Kort.utdatert(Tem.temaFor(id), p); return u ? (/punkt/.test(u) ? "punkt" : "skredtyper") : null; } };
   }
 
   // ---------------------------------------------------------------- knappene (hendelsen avk2-eksporter fra kort.js)
