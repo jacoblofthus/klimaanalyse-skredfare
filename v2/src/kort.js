@@ -326,11 +326,7 @@
     let r;
     try { r = Tem.byggTema(k.id, ctxFor(p, k.id)); }
     catch (e) { rensPlott(k); k.resultat.innerHTML = `<p class="feil">Figur og fakta kunne ikke lages for temaet: ${esc(e.message || e)}</p>`; return; }
-    let forv = "";
-    if (t.sammenlign) {
-      const s = t.sammenlign(st.hoppetOver ? null : st.forventning, r);
-      forv = st.hoppetOver ? s.replace(/^Forventning før analysen: ikke gitt\./, "Forventningen ble hoppet over.") : s;
-    } else if (st.hoppetOver) forv = "Forventningen ble hoppet over.";
+    const forv = forventningTekst(t, st, r);
     rensPlott(k);
     k.resultat.innerHTML = (r.figurer.length ? `<div class="figurer n${Math.min(r.figurer.length, 3)}">${r.figurer.map((f, i) => `<div class="plot" data-fig="${i}"></div>`).join("")}</div>` : "")
       + (forv ? `<p class="sammenlign">${esc(forv)}</p>` : "")
@@ -346,6 +342,15 @@
       });
       k.tegnet = Promise.all(tegning);
     }
+  }
+
+  // Forventningen sammen med det figuren viser (r = null: bare forventningen). Tom tekst når temaet ikke har noe å vise.
+  function forventningTekst(t, st, r) {
+    if (t.sammenlign) {
+      const s = t.sammenlign(st.hoppetOver ? null : st.forventning, r);
+      return st.hoppetOver ? s.replace(/^Forventning før analysen: ikke gitt\./, "Forventningen ble hoppet over.") : s;
+    }
+    return st.hoppetOver ? "Forventningen ble hoppet over." : "";
   }
 
   function oppdaterKort(k, p, aktivViaTilvalg) {
@@ -455,6 +460,7 @@
   // Kalles når et prosjekt åpnes (også en fil med samme id): kortene bygges på nytt fra prosjektets tilstand.
   function nullstill() { S.pid = null; }
 
-  const api = { init, vis, nullstill };
+  // ctxFor og forventningTekst brukes også av Word-eksporten, så dokumentet viser de samme tallene som kortene.
+  const api = { init, vis, nullstill, ctxFor, forventningTekst };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.AVKKort = api;
 })(typeof self !== "undefined" ? self : this);

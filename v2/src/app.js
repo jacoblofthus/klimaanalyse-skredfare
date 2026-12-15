@@ -431,8 +431,8 @@
   }
 
   // Cellene i vinduet med verdi for valgt parameter og T: [{di, dj, i, j, alt, v}]
-  function vinduCeller(par, Tn) {
-    const p = S.p, R = S.R;
+  function vinduCeller(par, Tn, p = S.p) {
+    const R = S.R;
     if (!R || !gyldigPunkt(p.nord, p.ost)) return [];
     const [ci, cj] = celleAv(p.nord, p.ost), met = par === "doegnnedbor" ? metKlar() : null;
     const dn = met ? doegnnedborT(met, Tn) : null, ut = [];
@@ -444,8 +444,8 @@
     }
     return ut;
   }
-  const valgteIVindu = celler => {
-    const sett = new Set(S.p.losne.celler.map(c => `${c.i},${c.j}`));
+  const valgteIVindu = (celler, p = S.p) => {
+    const sett = new Set(p.losne.celler.map(c => `${c.i},${c.j}`));
     return celler.filter(c => sett.has(`${c.i},${c.j}`));
   };
 
@@ -510,18 +510,44 @@
     }
   }
 
+  // Spennet for 3 × 3, 5 × 5 og 7 × 7 km rundt punktets celle: [{n, antall, snitt, min, maks, hMin, hMaks, valgte}]
+  function spennUtsnitt(med, vlg) {
+    return [1, 2, VINDU].map(k => {
+      const inn = c => Math.abs(c.di) <= k && Math.abs(c.dj) <= k, u = med.filter(inn), xs = u.map(c => c.v), h = u.map(c => c.alt);
+      return { n: 2 * k + 1, antall: u.length, snitt: xs.reduce((a, b) => a + b, 0) / xs.length, min: Math.min(...xs), maks: Math.max(...xs),
+        hMin: Math.min(...h), hMaks: Math.max(...h), valgte: vlg.filter(inn) };
+    });
+  }
+  // Faktasetninger under spenntabellen (uten brukerens svar): {punkt, valgte: [], metode}
+  function spennFakta(par, Tn, med, vlg, p) {
+    const P = RPAR[par], d = P.d, N = 2 * VINDU + 1, pkt = med.find(c => c.di === 0 && c.dj === 0);
+    let punkt = null;
+    if (pkt) {
+      const lavere = med.filter(c => c !== pkt && c.v < pkt.v).length;
+      punkt = `Punktets celle: ${fmt(pkt.v, d)} ${P.enhet}${par === "alt" ? "" : ` i ${fmt(pkt.alt)} moh.`} Verdien er høyere enn i ${lavere} av ${med.length - 1} andre celler i ${N} × ${N} km.`;
+    }
+    const valgte = vlg.map(c => `Valgt celle ${posTekst(c.di, c.dj)}: ${fmt(c.v, d)} ${P.enhet}${par === "alt" ? "" : `, ${fmt(c.alt)} moh.`}`);
+    if (vlg.length > 1) valgte.push(`Snitt av de ${vlg.length} valgte cellene: ${fmt(vlg.reduce((s, c) => s + c.v, 0) / vlg.length, d)} ${P.enhet}.`);
+    const I = S.R && S.R.indeks, vn = y => `${y - 1}/${String(y).slice(2)}`;
+    let metode;
+    if (par === "alt") metode = "Terrenghøyden er cellens høyde i landsrasteret (seNorge, 1 × 1 km).";
+    else if (par === "doegnnedbor") {
+      const dn = doegnnedborT(metKlar(), Tn), per = dn.periode ? `${dn.periode[0]}–${dn.periode[1]}` : "–";
+      metode = `Verdiene er Gumbel-verdier for T = ${fmt(Tn)} år per celle, tilpasset årsmaksimum av døgnnedbør (rr) per kalenderår ${per} i seNorge_2018 (MET, hentet fra thredds.met.no).`;
+    } else metode = `Verdiene er Gumbel-verdier for T = ${fmt(Tn)} år per celle, fra årsmaksimum per vinterår (september–august)${I && I.aar ? ` ${vn(I.aar[0])}–${vn(I.aar[1])}` : ""} i seNorge-data (landsraster forhåndsberegnet i versjon 1). T-verdien er regnet fra 100- og 1000-årsverdien i rasteret med Gumbel-fordelingen.`;
+    if (!p.krav) metode += " Sikkerhetskrav er ikke valgt, og tabellen viser T = 100 år.";
+    return { punkt, valgte, metode: metode + " Utsnittene er sentrert i punktets celle." };
+  }
+  const spennTittel = (par, Tn) => { const P = RPAR[par]; return par === "alt" ? `${P.navn} (${P.enhet})` : `${P.navn}, T = ${fmt(Tn)} år (${P.enhet})`; };
+
   // Spenntabell for 3 × 3, 5 × 5 og 7 × 7 km, spennlinje for 7 × 7 km og faktasetninger. Bare tall og metode.
   function spennHtml(par, Tn, celler) {
     const P = RPAR[par], d = P.d, med = celler.filter(c => tall(c.v)), p = S.p, vlg = valgteIVindu(med);
-    const tittel = par === "alt" ? `${P.navn} (${P.enhet})` : `${P.navn}, T = ${fmt(Tn)} år (${P.enhet})`;
+    const tittel = spennTittel(par, Tn);
     if (med.length < 2) return `<h3>${tittel}</h3><p>${par === "doegnnedbor" ? "Verdiene kommer når klimadata er hentet." : "Ingen celler med data rundt punktet."}</p>`;
-    const rader = [1, 2, VINDU].map(k => {
-      const u = med.filter(c => Math.abs(c.di) <= k && Math.abs(c.dj) <= k), xs = u.map(c => c.v), h = u.map(c => c.alt);
-      const snitt = xs.reduce((a, b) => a + b, 0) / xs.length, v = vlg.filter(c => Math.abs(c.di) <= k && Math.abs(c.dj) <= k);
-      return `<tr data-vindu="${2 * k + 1}"><td>${2 * k + 1} × ${2 * k + 1} km</td><td>${u.length}</td><td>${fmt(snitt, d)}</td><td>${fmt(Math.min(...xs), d)}</td><td>${fmt(Math.max(...xs), d)}</td>`
-        + (par === "alt" ? "" : `<td>${fmt(Math.min(...h))}–${fmt(Math.max(...h))}</td>`)
-        + `<td class="v">${v.length ? v.map(c => `<span class="vv">${fmt(c.v, d)}</span>`).join(", ") : "–"}</td></tr>`;
-    }).join("");
+    const rader = spennUtsnitt(med, vlg).map(u => `<tr data-vindu="${u.n}"><td>${u.n} × ${u.n} km</td><td>${u.antall}</td><td>${fmt(u.snitt, d)}</td><td>${fmt(u.min, d)}</td><td>${fmt(u.maks, d)}</td>`
+        + (par === "alt" ? "" : `<td>${fmt(u.hMin)}–${fmt(u.hMaks)}</td>`)
+        + `<td class="v">${u.valgte.length ? u.valgte.map(c => `<span class="vv">${fmt(c.v, d)}</span>`).join(", ") : "–"}</td></tr>`).join("");
     const kol = `<th>Utsnitt rundt punktets celle</th><th>Celler</th><th>Snitt</th><th>Min</th><th>Maks</th>${par === "alt" ? "" : "<th>Høyde (moh.)</th>"}<th class="v">Valgte celler</th>`;
     // spennlinje (7 × 7 km)
     const xs = med.map(c => c.v).sort((a, b) => a - b), lo = xs[0], hi = xs[xs.length - 1], pad = (hi - lo) * 0.04 || 1, a = lo - pad, b = hi + pad;
@@ -533,24 +559,32 @@
       ${pkt ? `<div class="pkt" style="left:${pc(pkt.v)}" title="Punktets celle ${fmt(pkt.v, d)}"></div>` : ""}
       <span class="tk v" style="left:0">${fmt(lo, d)}</span><span class="tk" style="left:${pc(snitt)}">snitt ${fmt(snitt, d)}</span><span class="tk h" style="left:100%">${fmt(hi, d)} ${P.enhet}</span></div>
       <div class="spennforkl"><span><i style="width:12px;height:12px;border-radius:50%;background:var(--rod)"></i>punktets celle</span><span><i style="width:10px;height:14px;border:3px solid ${VALGT_FARGE};border-radius:2px"></i>valgte celler</span><span><i style="width:2px;height:12px;background:var(--ink)"></i>snitt</span><span><i style="width:16px;height:8px;border-radius:2px;background:light-dark(#cddde9,#23384a)"></i>alle celler i ${N} × ${N} km</span></div>`;
-    const fakta = [];
-    if (pkt) {
-      const lavere = med.filter(c => c !== pkt && c.v < pkt.v).length;
-      fakta.push(`Punktets celle: ${fmt(pkt.v, d)} ${P.enhet}${par === "alt" ? "" : ` i ${fmt(pkt.alt)} moh.`} Verdien er høyere enn i ${lavere} av ${med.length - 1} andre celler i ${N} × ${N} km.`);
-    }
+    const F = spennFakta(par, Tn, med, vlg, p), fakta = [];
+    if (F.punkt) fakta.push(F.punkt);
     if (p.losne.forventningSpenn) fakta.push(`Du svarte: ${FORV_TEKST[p.losne.forventningSpenn]}.`);
-    for (const c of vlg) fakta.push(`Valgt celle ${posTekst(c.di, c.dj)}: ${fmt(c.v, d)} ${P.enhet}${par === "alt" ? "" : `, ${fmt(c.alt)} moh.`}`);
-    if (vlg.length > 1) fakta.push(`Snitt av de ${vlg.length} valgte cellene: ${fmt(vlg.reduce((s, c) => s + c.v, 0) / vlg.length, d)} ${P.enhet}.`);
-    const I = S.R && S.R.indeks, vn = y => `${y - 1}/${String(y).slice(2)}`;
-    let metode;
-    if (par === "alt") metode = "Terrenghøyden er cellens høyde i landsrasteret (seNorge, 1 × 1 km).";
-    else if (par === "doegnnedbor") {
-      const dn = doegnnedborT(metKlar(), Tn), per = dn.periode ? `${dn.periode[0]}–${dn.periode[1]}` : "–";
-      metode = `Verdiene er Gumbel-verdier for T = ${fmt(Tn)} år per celle, tilpasset årsmaksimum av døgnnedbør (rr) per kalenderår ${per} i seNorge_2018 (MET, hentet fra thredds.met.no).`;
-    } else metode = `Verdiene er Gumbel-verdier for T = ${fmt(Tn)} år per celle, fra årsmaksimum per vinterår (september–august)${I && I.aar ? ` ${vn(I.aar[0])}–${vn(I.aar[1])}` : ""} i seNorge-data (landsraster forhåndsberegnet i versjon 1). T-verdien er regnet fra 100- og 1000-årsverdien i rasteret med Gumbel-fordelingen.`;
-    if (!p.krav) metode += " Sikkerhetskrav er ikke valgt, og tabellen viser T = 100 år.";
+    fakta.push(...F.valgte);
     return `<h3>${tittel}</h3><div class="tabbox"><table><thead><tr>${kol}</tr></thead><tbody>${rader}</tbody></table></div>${linje}
-      ${fakta.map(t => `<p>${t}</p>`).join("")}<p class="liten">${metode} Utsnittene er sentrert i punktets celle.</p>`;
+      ${fakta.map(t => `<p>${t}</p>`).join("")}<p class="liten">${F.metode}</p>`;
+  }
+
+  // Starttrinn 3 for Word-eksporten: brukerens svar om spennet, høyder for de valgte cellene og spenntabellene
+  // (samme tall og setninger som under kartet) for hver rasterparameter med data, utenom terrenghøyden.
+  function grunnlag(p = S.p) {
+    const Tn = kravT(p), l = p.losne, ut = { forventningSpenn: l.forventningSpenn ? FORV_TEKST[l.forventningSpenn] : null, cellehoyder: null, spenn: [] };
+    if (!S.R || !gyldigPunkt(p.nord, p.ost)) return ut;
+    const h = l.celler.map(c => rasterCelle(S.R, c.i, c.j)).filter(c => c && tall(c.alt)).map(c => c.alt);
+    if (h.length) ut.cellehoyder = [Math.min(...h), Math.max(...h)];
+    for (const par of rasterValg(p).filter(v => v !== "alt")) {
+      const P = RPAR[par], d = P.d, med = vinduCeller(par, Tn, p).filter(c => tall(c.v)), vlg = valgteIVindu(med, p);
+      if (med.length < 2) continue;
+      const F = spennFakta(par, Tn, med, vlg, p);
+      ut.spenn.push({ tittel: spennTittel(par, Tn),
+        kolonner: ["Utsnitt rundt punktets celle", "Celler", "Snitt", "Min", "Maks", "Høyde (moh.)", "Valgte celler"],
+        rader: spennUtsnitt(med, vlg).map(u => [`${u.n} × ${u.n} km`, fmt(u.antall), fmt(u.snitt, d), fmt(u.min, d), fmt(u.maks, d),
+          `${fmt(u.hMin)}–${fmt(u.hMaks)}`, u.valgte.length ? u.valgte.map(c => fmt(c.v, d)).join(", ") : "–"]),
+        fakta: [F.punkt, ...F.valgte, F.metode].filter(Boolean) });
+    }
+    return ut;
   }
 
   function varighetHtml() {
@@ -755,7 +789,7 @@
     lastRaster().then(R => { S.R = R; vis(); });    // pakkes ut i bakgrunnen; trengs ved «Gå videre» og i trinn 3
   }
 
-  const api = { init, lastRaster, rasterCelle, harLanddata,
+  const api = { init, lastRaster, rasterCelle, harLanddata, grunnlag,
     prosjekt: () => S.p, henting: () => S.henting, kart: () => S.kart, kart3: () => S.kart3 };
   if (typeof document !== "undefined") document.addEventListener("DOMContentLoaded", init);
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.AVKApp = api;
