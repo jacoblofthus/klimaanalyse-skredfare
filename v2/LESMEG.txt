@@ -1,0 +1,39 @@
+KLIMAANALYSE SKREDFARE – VERSJON 2
+Bruksveiledning
+
+Hva verktøyet er
+Et arbeidsverktøy i nettleseren for klimakapittelet i en skredfarevurdering. Du velger skredtyper, sikkerhetskrav og løsneområde. Verktøyet henter klimadata og varsler, viser figurer og fakta per tema, og eksporterer kapittelet til Word. Versjon 1 (index.html i rotmappen) er uendret.
+
+Verktøyet skriver bare fakta
+Teksten verktøyet lager, er tall, kilder og beskrivelse av hva figurene viser. Vurderingen av hva tallene betyr for stedet, er din. Du skriver den selv i feltet «Vurdering» på hvert temakort, og den kommer inn i Word uendret.
+
+Flyten
+1. Prosjekt og skredtyper: velg punkt i kartet eller skriv inn UTM33-koordinater (EUREF89), og velg skredtyper (snøskred, sørpeskred, jord- og flomskred, steinskred).
+2. Sikkerhetskrav: velg krav, som gir returperioden T.
+3. Løsneområde: svar først på hvor du tror punktets celle ligger i spennet for cellene rundt, og se deretter spennet. Velg celler i kartet, oppgi høydeintervall og begrunn cellevalget. For jord- og flomskred oppgis også areal, helning og nedbørvarighet for nedbørfeltet.
+4. Temakort: når trinn 3 er ferdig, hentes klimadata fra MET og varsler fra NVE og MET. Hvert kort har tre trinn: forventning (du skriver hva du venter), figur og fakta, og din vurdering. Du kan hoppe over forventningen. Flere temaer kan legges til under «Flere temaer».
+5. Eksport: «Eksporter kapittel (Word)» lager hele kapittelet. Knappen på hvert kort eksporterer bare det temaet.
+
+Myk sperre
+Eksport er alltid mulig. Det som ikke er gjort, står i Word som gul markering med teksten [IKKE VURDERT], og en statusliste øverst viser status for hvert tema. Tema som er skjult fordi skredtypen er valgt bort, kommer ikke med.
+
+Lagring
+Prosjektet lagres automatisk i nettleseren på denne maskinen (localStorage). Det forsvinner hvis du tømmer nettleserdata eller bytter nettleser eller maskin. Bruk «Lagre prosjektet som fil» for å ta vare på det og flytte det, og «Åpne prosjektfil» for å åpne det igjen. Er filen ødelagt eller fra en annen versjon, vises en feilmelding, og prosjektet som er åpent, endres ikke. Vurderinger for skjulte temaer beholdes i prosjektet og kommer tilbake hvis skredtypen velges igjen.
+
+Nettilgang
+Verktøyet må ha tilgang til disse vertene:
+  thredds.met.no    klimadata fra seNorge (MET). Henting tar flere minutter per punkt.
+  api01.nve.no      varsler om snøskred, jordskred og flom (NVE). Kan ta flere minutter.
+  api.met.no        farevarsler (MET Alerts).
+  wms.geonorge.no   bakgrunnskart.
+Ingen andre verter brukes. Hvis én kilde feiler, viser bare de temaene som trenger den, en melding med knapp for nytt forsøk. De andre temaene og eksporten virker.
+Punkter i sjø eller utenfor seNorge gir meldingen «Punktet ligger utenfor seNorge-dataene (sjø eller utenfor Norge). Velg et punkt på land.»
+
+Vind
+Vinddata kan ikke hentes automatisk. Temaet «Vind» krever filer som du laster ned manuelt fra NVE (GridTimeSeries, gts.nve.no) og legger inn på kortet: enten fil per lenke eller innlimt innhold. Uten filene viser temaet «Vinddata er ikke lagt inn.»
+
+Bruk
+Åpne index.html i Edge eller Chromium, enten som lokal fil eller fra nettsiden https://jacoblofthus.github.io/klimaanalyse-skredfare/v2/. Filen er frittstående og kan lastes ned og kopieres.
+
+Kilder
+Kildene til hvert tema, med lenker, står på kortet og i kildelisten i Word.
