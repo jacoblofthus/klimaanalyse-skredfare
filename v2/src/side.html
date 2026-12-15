@@ -6,18 +6,165 @@
 <title>Klimaanalyse skredfare – versjon 2</title>
 <link rel="stylesheet" href="lib/leaflet.css">
 <style>
-  body { font-family: system-ui, "Segoe UI", sans-serif; margin: 0; color: #1d2733; }
-  header, main { max-width: 1100px; margin: 0 auto; padding: 0 16px; }
-  section { margin: 16px 0; }
-  #trinn-1 { min-height: 2em; }
+/* Stil og farger fra versjon 1 (AV-Klima): Segoe UI, fjordblå aksent, kald istone. */
+:root{color-scheme:light dark;
+  --bg:light-dark(#ffffff,#11171c);--ink:light-dark(#17242e,#e3e8eb);--dim:light-dark(#5a6873,#9aa7ae);
+  --line:light-dark(#d5dde2,#2b353c);--flate:light-dark(#f3f6f8,#182027);--aks:light-dark(#1c5378,#82b5dd);
+  --is:light-dark(#eaf2f8,#142530);--iskant:light-dark(#bcd3e4,#29465a);--varsel:light-dark(#9a6200,#e0b45a);
+  --ok:light-dark(#2e7d4f,#6fcf97);--merk:light-dark(#fbf6e6,#2a2516);--merkkant:light-dark(#c8a22c,#a88a2a);--rod:#c0392b}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;overflow-x:clip;font-variant-numeric:tabular-nums}
+header.topp{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap;padding:10px max(3vw,14px);border-bottom:1px solid var(--line)}
+.merkevare{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.merkevare h1{font-size:19px;color:var(--aks);letter-spacing:.01em;margin:0;font-weight:700}
+.merkevare span{color:var(--dim);font-size:14px}
+#prosjektmeny{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+#prosjektmeny select{width:auto;max-width:260px;font-size:14px;min-height:40px}
+main{max-width:1320px;margin:0 auto;padding:16px max(3vw,14px) 64px}
+h2{font-size:17px;margin:28px 0 10px;font-weight:600}
+h3{font-size:14px;margin:0 0 8px;font-weight:600}
+
+/* trinn */
+.trinnliste{display:flex;gap:6px 22px;flex-wrap:wrap;list-style:none;padding:0;margin:4px 0 0;font-size:14px;color:var(--dim)}
+.trinnliste li::before{content:attr(data-nr);display:inline-grid;place-items:center;width:22px;height:22px;margin-right:6px;border-radius:50%;border:1px solid var(--line);font-size:12px;font-weight:600}
+.trinnliste li.aktiv{color:var(--ink);font-weight:600}.trinnliste li.aktiv::before{border-color:var(--aks);color:var(--aks)}
+.trinnliste li.ferdig::before{content:"✓";background:var(--aks);border-color:var(--aks);color:var(--bg)}
+.trinn>h2 .nr{display:inline-grid;place-items:center;width:26px;height:26px;margin-right:8px;border-radius:50%;background:var(--aks);color:var(--bg);font-size:14px}
+.smal{max-width:620px}
+
+/* arbeidsflate: kart + panel */
+.arbeid{display:grid;grid-template-columns:minmax(0,1fr) 340px;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.kartflate{display:flex;flex-direction:column;border-right:1px solid var(--line)}
+#kart{flex:1;min-height:480px;background:#fff;cursor:crosshair}
+#kart .leaflet-control-attribution{font-size:11px}
+.kartfot{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:6px 12px;font-size:12px;color:var(--dim);border-top:1px solid var(--line)}
+.panel{padding:14px 16px 16px;background:var(--flate);display:flex;flex-direction:column}
+.ph{font-size:14px;margin:0 0 4px;color:var(--ink)}
+.panel .ph:not(:first-child){margin-top:18px;padding-top:12px;border-top:1px solid var(--line)}
+fieldset{border:0;border-top:1px solid var(--line);padding:12px 0 0;margin:18px 0 0}
+legend{float:left;width:100%;padding:0;font-size:14px;font-weight:600}
+legend+*{clear:left}
+
+label{display:block;font-size:13px;color:var(--dim);margin:8px 0 2px}
+label.cb{display:flex;gap:8px;align-items:center;color:var(--ink);font-size:14px;margin:8px 0;cursor:pointer}
+input[type=checkbox]{width:18px;height:18px;accent-color:var(--aks);flex:none;margin:0}
+input[type=text],input[type=number],select,textarea{width:100%;font:inherit;font-size:15px;padding:7px 9px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--ink)}
+.rad{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+button{font:inherit;font-size:14px;min-height:40px;padding:7px 14px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:4px;cursor:pointer}
+button.prim{background:var(--aks);color:var(--bg);border-color:var(--aks);font-weight:600}
+button:hover{border-color:var(--aks)}
+button:disabled{cursor:not-allowed;opacity:.45}
+button.stor{width:100%;padding:11px 14px;font-size:16px;margin-top:14px}
+:focus-visible{outline:2px solid var(--aks);outline-offset:2px}
+.status{font-size:13px;margin-top:8px;min-height:20px}
+.status.feil,.liten.feil{color:var(--rod)}
+.nk{display:inline-block;margin-top:8px}
+.liten{font-size:12px;color:var(--dim)}
+.merk{background:var(--merk);border-left:3px solid var(--merkkant);padding:8px 12px;margin:12px 0;font-size:13px}
+.kravT{font-size:21px;font-weight:600;margin:12px 0 0;min-height:1.5em}
+#ferdig-2{margin-top:16px}
+.kilder{font-size:13px;margin:6px 0 0;padding-left:18px}.kilder a{color:var(--aks)}
+
+#melding{margin:12px 0 0;padding:10px 14px;border-radius:6px;background:#fff4d6;color:#4a3b00;border:1px solid #e0c060;font-size:14px}
+#melding.feil{background:#fde2df;color:#7a1d12;border-color:#e2a29a}
+
+/* henting: synlig hele tiden mens den pågår */
+#henting{position:sticky;top:0;z-index:1000;margin:14px 0 0;padding:10px 14px 12px;border:2px solid var(--aks);border-radius:8px;background:var(--bg);box-shadow:0 2px 6px rgba(0,0,0,.08)}
+#henting.ferdig{border-color:var(--ok);box-shadow:none}
+#henting.feil{border-color:var(--rod)}
+.fremdrift-tall{display:flex;gap:14px;align-items:baseline;flex-wrap:wrap}
+.fremdrift-tall b{font-size:22px;font-variant-numeric:tabular-nums}.fremdrift-tall span{font-size:14px}
+#henting progress{width:100%;height:8px;accent-color:var(--aks);margin-top:6px}
+#henting p{margin:4px 0 0;font-size:14px}
+#henting p.feil{color:var(--rod)}
+#henting-ferdig{font-weight:600;color:var(--ok)}
+#henting button{margin-top:8px}
+
+[hidden]{display:none!important}
+.skjult{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+@media(max-width:1020px){.arbeid{grid-template-columns:1fr}.kartflate{border-right:0;border-bottom:1px solid var(--line)}#kart{min-height:380px}}
 </style>
 </head>
 <body>
-<header><h1>Klimaanalyse skredfare – versjon 2</h1></header>
+<header class="topp">
+  <div class="merkevare"><h1>Klimaanalyse skredfare – versjon 2</h1><span id="prosjekttittel">Klimagrunnlag for skredfarevurdering</span></div>
+  <nav id="prosjektmeny" aria-label="Prosjekt">
+    <button id="pm-nytt" type="button">Nytt prosjekt</button>
+    <label class="skjult" for="pm-liste">Åpne lagret prosjekt</label>
+    <select id="pm-liste"></select>
+    <button id="pm-lagre-fil" type="button">Lagre prosjektet som fil</button>
+    <button id="pm-apne-fil" type="button">Åpne prosjektfil</button>
+    <input id="pm-fil" type="file" accept=".json,application/json" hidden>
+  </nav>
+</header>
 <main>
-  <section id="trinn-1"><h2>Trinn 1</h2></section>
-  <section id="trinn-2"></section>
-  <section id="trinn-3"></section>
+  <ol class="trinnliste" id="trinnliste" aria-label="Starttrinn">
+    <li data-nr="1" data-trinn="1">Prosjekt og skredtyper</li>
+    <li data-nr="2" data-trinn="2">Sikkerhetskrav</li>
+    <li data-nr="3" data-trinn="3">Løsneområde</li>
+  </ol>
+  <div id="melding" role="status" aria-live="polite" hidden></div>
+
+  <section id="henting" aria-label="Datahenting" aria-live="polite" hidden>
+    <div class="fremdrift-tall"><b id="henting-pst">0 %</b><span id="henting-tid"></span></div>
+    <progress id="henting-bar" max="100" value="0"></progress>
+    <p id="henting-met"></p>
+    <p id="henting-varsler"></p>
+    <p id="henting-ferdig" hidden>Ferdig. Alle data for de valgte skredtypene er hentet.</p>
+    <button id="henting-igjen" type="button" hidden>Hent det som mangler på nytt</button>
+  </section>
+
+  <section id="trinn-1" class="trinn" aria-labelledby="t1-tittel">
+    <h2 id="t1-tittel"><span class="nr">1</span>Prosjekt og skredtyper</h2>
+    <div class="arbeid">
+      <div class="kartflate">
+        <div id="kart" role="application" aria-label="Kart for valg av punkt. Klikk for å velge punkt."></div>
+        <div class="kartfot"><span>Klikk i kartet for å velge punkt. Den røde ruten er cellen på 1 × 1 km som dataene gjelder.</span><span id="musepos"></span></div>
+      </div>
+      <div class="panel">
+        <h3 class="ph">Prosjekt</h3>
+        <label for="prosjektnavn">Prosjektnavn (valgfritt)</label>
+        <input id="prosjektnavn" type="text" placeholder="F.eks. Fv. 7 Blåfjellet" autocomplete="off">
+
+        <h3 class="ph">Punkt (UTM33, EUREF89)</h3>
+        <div class="rad">
+          <div><label for="nord">Nord</label><input id="nord" type="number" inputmode="numeric" placeholder="6870000"></div>
+          <div><label for="ost">Øst</label><input id="ost" type="number" inputmode="numeric" placeholder="262000"></div>
+        </div>
+        <a id="norgeskart" class="liten nk" href="https://norgeskart.no/" target="_blank" rel="noopener">Finn koordinater i Norgeskart</a>
+
+        <fieldset>
+          <legend>Skredtyper som skal vurderes</legend>
+          <label class="cb"><input type="checkbox" name="skredtype" value="sno"> Snøskred</label>
+          <label class="cb"><input type="checkbox" name="skredtype" value="sorpe"> Sørpeskred</label>
+          <label class="cb"><input type="checkbox" name="skredtype" value="jord"> Jord- og flomskred</label>
+          <label class="cb"><input type="checkbox" name="skredtype" value="stein"> Steinsprang</label>
+        </fieldset>
+        <p class="liten">Bare data for de valgte skredtypene hentes. Temaene som vises senere, følger også av valget.</p>
+
+        <button class="prim stor" id="ferdig-1" type="button" disabled>Gå videre til krav</button>
+        <p class="liten" id="ferdig-1-hjelp">Velg et punkt og minst én skredtype.</p>
+        <p class="status feil" id="punkt-melding" role="alert"></p>
+      </div>
+    </div>
+  </section>
+
+  <section id="trinn-2" class="trinn smal" aria-labelledby="t2-tittel" hidden>
+    <h2 id="t2-tittel"><span class="nr">2</span>Sikkerhetskrav</h2>
+    <label for="krav">Krav etter N200:2024 (ÅDT-klasse) eller TEK17 § 7-3 (sikkerhetsklasse)</label>
+    <select id="krav"></select>
+    <p class="kravT" id="krav-t"></p>
+    <p class="merk">T er returperioden for klimaverdien og er ikke årlig skredsannsynlighet.</p>
+    <ul class="kilder">
+      <li><a href="https://viewers.vegnorm.vegvesen.no/" target="_blank" rel="noopener">Statens vegvesen (2024). N200 Vegbygging, krav 1.7-1, krav 1.7-2 og tabell 1.7-1</a></li>
+      <li><a href="https://dibk.no/regelverk/byggteknisk-forskrift-tek17/7/7-3" target="_blank" rel="noopener">Direktoratet for byggkvalitet. Byggteknisk forskrift (TEK17) § 7-3 Sikkerhet mot skred</a></li>
+    </ul>
+    <button class="prim" id="ferdig-2" type="button" disabled>Gå videre til løsneområde</button>
+  </section>
+
+  <section id="trinn-3" class="trinn" aria-labelledby="t3-tittel" hidden>
+    <h2 id="t3-tittel"><span class="nr">3</span>Løsneområde</h2>
+  </section>
   <section id="temaer"></section>
   <section id="statuslinje"></section>
 </main>
