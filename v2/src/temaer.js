@@ -27,7 +27,8 @@
   // ---------------------------------------------------------------- faktaregelen (spec kap. 3)
   const FORBUDT = /(?<!\p{L})(representativ|tilstrekkelig|anbefal|viktig|betydelig)\p{L}*|(?<!\p{L})bør(?!\p{L})/iu;
   const VILKAAR = /(?<!\p{L})(dominer|kritisk)\p{L}*/iu;
-  /** sjekkFakta(setninger) -> brudd: [{setning, grunn}] */
+  /** sjekkFakta(setninger: string[]) -> brudd: {setning: string, grunn: string}[] (tom liste = ingen brudd).
+      Brudd: forbudt ord, eller «dominer…»/«kritisk…» uten tall eller parentes med kilde i samme setning. */
   function sjekkFakta(setninger) {
     const brudd = [];
     for (const s of setninger || []) {
@@ -276,11 +277,11 @@
     ut.fakta.push("Døgn med nysnø er døgn med fsw ≥ 0,2 mm. Kalde, tørre døgn er døgn med temperatur under 0 °C og nedbør under 0,05 mm.");
     const stoerst = (a, hva, n) => { if (!a) return; const i = a.indexOf(Math.max(...a)); return `${retn[i]} (${fmt(a[i])} % av ${hva}, ${fmt(n)} døgn, ${aar})`; };
     if (V.sno && V.sno.n) {
-      ut.fakta.push(`Dominerende vindretning ved snøfall er ${stoerst(V.sno.andel_mengde, "nysnømengden", V.sno.n)}.`);
+      ut.fakta.push(`Retningen med størst andel av nysnømengden er ${stoerst(V.sno.andel_mengde, "nysnømengden", V.sno.n)}, med ${nsek} sektorer.`);
       const i = V.sno.andel_mengde.indexOf(Math.max(...V.sno.andel_mengde));
       ut.nokkel = { tekst: retn[i], verdi: V.sno.andel_mengde[i] };
     } else ut.fakta.push("Det er ingen døgn med nysnø i vindperioden.");
-    if (V.kald_torr && V.kald_torr.n) ut.fakta.push(`Sektoren med flest kalde, tørre døgn er ${stoerst(dager(V.kald_torr), "de kalde, tørre døgnene", V.kald_torr.n)}.`);
+    if (V.kald_torr && V.kald_torr.n) ut.fakta.push(`Retningen med flest kalde, tørre døgn er ${stoerst(dager(V.kald_torr), "de kalde, tørre døgnene", V.kald_torr.n)}, med ${nsek} sektorer.`);
     ut.fakta.push("Vindrosene viser retningen vinden blåser fra.");
     const kol = [["Alle døgn (%)", dager(V.alle)], ["Nysnø, døgn (%)", dager(V.sno)], ["Nysnø, mengde (%)", V.sno && V.sno.n ? V.sno.andel_mengde : null], ["Kalde, tørre døgn (%)", dager(V.kald_torr)]];
     ut.tabeller.push({ tittel: `Fordeling på vindretning, ${aar}`, kolonner: ["Retning", ...kol.map(k => k[0])],
@@ -422,10 +423,10 @@
     }
     if (tall(V[3].andelSmelting)) ut.nokkel = { verdi: 100 * V[3].andelSmelting, enhet: "%", navn: "andel smelting, 3 døgn" };
     ut.tabeller.push({ tittel: `Vanntilførsel med snø på bakken (sd ≥ ${SDMIN} cm)`,
-      kolonner: ["Varighet", `${fmt(Tn)} år (mm)`, "95 % KI", "100 år (mm)", "Høyeste årsmaks (mm)", "Andel smelting", "Vinterår med 0 mm"],
+      kolonner: ["Varighet", `${fmt(Tn)} år (mm)`, "95 % KI", ...(Tn !== 100 ? ["100 år (mm)"] : []), "Høyeste årsmaks (mm)", "Andel smelting", "Vinterår med 0 mm"],
       rader: [1, 3, 5].map(d => { const v = V[d], r = v.gumbel && gumbelNiva(v.gumbel, Tn), r100 = v.gumbel && gumbelNiva(v.gumbel, 100);
         const mx = v.aarsmaksPerAar.length ? Math.max(...v.aarsmaks) : NaN;
-        return [`${d} døgn`, r ? fmt(r.x, 1) : "–", r ? `${fmt(r.lav, 1)}–${fmt(r.hoy, 1)}` : "–", r100 ? fmt(r100.x, 1) : "–", fmt(mx, 1),
+        return [`${d} døgn`, r ? fmt(r.x, 1) : "–", r ? `${fmt(r.lav, 1)}–${fmt(r.hoy, 1)}` : "–", ...(Tn !== 100 ? [r100 ? fmt(r100.x, 1) : "–"] : []), fmt(mx, 1),
           tall(v.andelSmelting) ? `${fmt(100 * v.andelSmelting)} %` : "–", `${v.aarsmaksPerAar.filter(x => x.verdi === 0).length} av ${v.aarsmaksPerAar.length}`]; }) });
     ut.figurer.push(soyleFigur("vannpaasno-aar", "Årsmaks 3-døgns vanntilførsel med snø på bakken, per vinterår", "Vanntilførsel 3 døgn (mm)",
       n3.map(x => x.aar), [{ name: "3 døgn QTT", y: n3.map(x => x.verdi), marker: { color: P.BLA } }], { xaxis: akse("Vinterår (sluttår)") }));
@@ -437,18 +438,20 @@
     const kilder = [KILDE.jaedicke, KILDE.senorge, KILDE.lussana];
     const S = valgteSerier(met, prosjekt);
     if (!harSerie(S, "fsw") || !harSerie(S, "tg")) return tomt("Nysnø (fsw), nedbør (rr) og temperatur (tg) er ikke hentet for temaet ennå.", kilder);
-    const H = A.nysnoFulgtAvRegn({ fsw: S.serier.fsw, rr: S.serier.rr, tg: S.serier.tg, t0: S.t0 });
+    const vinterAv = dato => { const [y, m] = dato.split("-").map(Number); return m >= 9 ? y + 1 : y; };
+    const aar0 = new Date(S.t0).getUTCFullYear(), aar1 = new Date(S.t0 + (S.n - 1) * DAG).getUTCFullYear();
+    const v0 = aar0 + 1, v1 = aar1, nV = v1 - v0 + 1;   // hele vinterår (september–august) i serien
+    const H = A.nysnoFulgtAvRegn({ fsw: S.serier.fsw, rr: S.serier.rr, tg: S.serier.tg, t0: S.t0 }).filter(h => vinterAv(h.dato) >= v0 && vinterAv(h.dato) <= v1);
     const ut = nyttUt(); ut.kilder = kilder;
     ut.fakta.push(cellefakta(S));
     ut.fakta.push("En hendelse er minst 20 mm nysnø (fsw, vannekvivalent) summert over 3 døgn, fulgt av minst 10 mm regn innen de neste 3 døgnene. Regn er døgnnedbør minus nysnø (rr − fsw) for døgn med døgntemperatur tg > 0 °C.");
     ut.fakta.push("Datoen er første døgn som oppfyller kriteriet, det vil si siste døgn i 3-døgnsvinduet for nysnø. En ny hendelse telles tidligst 3 døgn etter forrige.");
-    const aar0 = new Date(S.t0).getUTCFullYear(), aar1 = new Date(S.t0 + (S.n - 1) * DAG).getUTCFullYear(), nAar = aar1 - aar0 + 1;
-    ut.fakta.push(`Det er ${H.length} hendelser i ${aar0}–${aar1}, i snitt ${fmtLite(H.length / nAar)} per år.`);
+    ut.fakta.push(`Det er ${H.length} hendelser i vinterårene ${vinterNavn(v0)}–${vinterNavn(v1)} (1. september ${v0 - 1} til 31. august ${v1}, ${nV} vinterår), i snitt ${fmtLite(H.length / nV)} per vinterår. Tabellen og figuren gjelder samme periode.`);
     if (H.length) {
       const mx = H.reduce((a, b) => b.regn3 > a.regn3 ? b : a);
       ut.fakta.push(`Mest regn etter nysnø var ${fmt(mx.regn3, 1)} mm etter ${fmt(mx.fsw3, 1)} mm nysnø (${datoTekst(mx.dato)}).`);
-      const perV = {}; H.forEach(h => { const [y, m] = h.dato.split("-").map(Number); const v = m >= 9 ? y + 1 : y; perV[v] = (perV[v] || 0) + 1; });
-      const vintre = []; for (let y = aar0 + 1; y <= aar1; y++) vintre.push(y);
+      const perV = {}; H.forEach(h => { const v = vinterAv(h.dato); perV[v] = (perV[v] || 0) + 1; });
+      const vintre = []; for (let y = v0; y <= v1; y++) vintre.push(y);
       ut.figurer.push(soyleFigur("nysnoregn-aar", "Hendelser med nysnø fulgt av regn per vinterår", "Antall hendelser", vintre,
         [{ name: "Hendelser", y: vintre.map(v => perV[v] || 0), marker: { color: P.BLA } }], { xaxis: akse("Vinterår (sluttår)") }));
       const topp = [...H].sort((a, b) => b.regn3 - a.regn3).slice(0, 20);
@@ -491,7 +494,8 @@
     const ut = nyttUt(); ut.kilder = kilder;
     ut.fakta.push(cellefakta(S));
     ut.fakta.push(`Rangeringen bruker årsmaks av 3-døgns vanntilførsel (QTT) med snø på bakken (sd ≥ ${SDMIN} cm) per vinterår (september–august, merket med sluttår), ${per.length} vinterår. Nr. 1 er vinteråret med høyest verdi.`);
-    ut.fakta.push("Verktøyet viser vinterårene 1979, 1981 og 2010, som har kjente regionale sørpeskredhendelser (Jaedicke mfl. 2022).");
+    ut.fakta.push("Regionale sørpeskredhendelser er registrert i 1979 på Vestlandet, i 1981 i Nord-Norge og i 2010 i Nord-Norge (Jaedicke mfl. 2022, kap. 3.1).");
+    ut.fakta.push("Rangeringen bruker vinteråret som slutter i hendelsesåret (1978/79, 1980/81, 2009/10).");
     const mangler = REGIONALE_AAR.filter(y => !rang.some(r => r.aar === y));
     for (const r of rang) {
       const v = per.find(x => x.aar === r.aar).verdi;
@@ -647,6 +651,13 @@
     if (!K) return null;
     return { kommune: K, fylke: kss.fylke[FYLKE[K.fprof] || K.fprof] || null, hentet: (String(kss.kilde || "").match(/\d{4}-\d{2}-\d{2}/) || [""])[0] };
   }
+  // Referat av Jaedicke mfl. (2022), tabell 2-1 (Tele-raden er utelatt etter ønske fra brukeren).
+  const JAEDICKE_TAB21 = [
+    "Terreng: økende tendens, skred på nye steder (Jaedicke mfl. 2022, tabell 2-1).",
+    "Vegetasjon: reduserende tendens, mer vegetasjon og høyere tregrense (Jaedicke mfl. 2022, tabell 2-1).",
+    "Vær: reduserende tendens, mer regn på snø, men totalt mye mindre snødekket areal og kortere periode med snødekke (Jaedicke mfl. 2022, tabell 2-1).",
+    "Snødekke: reduserende tendens, mindre areal som er dekket av snø og kortere varighet av snødekket (Jaedicke mfl. 2022, tabell 2-1).",
+  ];
   const rensMd = s => String(s).replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/\*\*?([^*]+)\*\*?/g, "$1").replace(/ /g, " ").replace(/\s+/g, " ").trim();
   function byggFramtid({ met, prosjekt, klimaprofil }) {
     const kilder = [KILDE.kssProfil, KILDE.senorge, KILDE.lussana];
@@ -669,7 +680,8 @@
     } else ut.fakta.push("Klimaprofil for kommunen er ikke funnet. Klimaprofilene finnes på klimaservicesenter.no (lenke under).");
     if (st.includes("sorpe")) {
       kilder.push(KILDE.jaedicke);
-      ut.fakta.push("Faktorene som styrer sørpeskred i et framtidig klima, er oppsummert i Jaedicke mfl. (2022), tabell 2-1 (lenke under).");
+      ut.fakta.push("Utdrag av tabell 2-1 i Jaedicke mfl. (2022), som viser faktorer som tilsier økning eller reduksjon av antall sørpeskredhendelser i et framtidig klima:");
+      for (const s of JAEDICKE_TAB21) ut.fakta.push(s);
     }
     const S = valgteSerier(met, prosjekt);
     if (harSerie(S, "rr")) {

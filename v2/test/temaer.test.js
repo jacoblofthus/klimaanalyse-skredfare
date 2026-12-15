@@ -185,6 +185,8 @@ test("regionale viser bare 1979, 1981 og 2010 og bare når de finnes", () => {
   const r = Tm.byggTema("regionale", ctx());
   const tab = r.tabeller[0];
   assert.deepStrictEqual(tab.rader.map(x => x[0]), ["1978/79", "1980/81", "2009/10"]);
+  assert.ok(r.fakta.includes("Regionale sørpeskredhendelser er registrert i 1979 på Vestlandet, i 1981 i Nord-Norge og i 2010 i Nord-Norge (Jaedicke mfl. 2022, kap. 3.1)."));
+  assert.ok(r.fakta.includes("Rangeringen bruker vinteråret som slutter i hendelsesåret (1978/79, 1980/81, 2009/10)."));
   const kort = Object.assign({}, MET, { dager: 24 * 365 + 6 });   // 1958–1981
   const s = {}; for (const [k, a] of Object.entries(MET.punkt.serier)) s[k] = a.slice(0, kort.dager);
   const c = { di: 0, dj: 0, alt: MET.punkt.alt, serier: s };
@@ -206,10 +208,15 @@ test("korttid gjentar verdiene og lenker til IVF-kurvene", () => {
 test("framtid: klimaprofil, og Jaedicke mfl. (2022) bare med sorpe", () => {
   const med = Tm.byggTema("framtid", ctx());
   assert.ok(med.kilder.some(k => /Jaedicke/.test(k.tekst)));
-  assert.ok(med.fakta.some(f => /Jaedicke mfl\. \(2022\), tabell 2-1/.test(f)));
+  assert.ok(med.fakta.some(f => /^Utdrag av tabell 2-1 i Jaedicke mfl\. \(2022\)/.test(f)));
+  for (const rad of ["Terreng: økende", "Vegetasjon: reduserende", "Vær: reduserende", "Snødekke: reduserende"])
+    assert.ok(med.fakta.some(f => f.startsWith(rad) && f.endsWith("(Jaedicke mfl. 2022, tabell 2-1).")), rad);
+  assert.ok(!/tele/i.test(med.fakta.join(" ")), "ingen tekst om tele");
+  assert.ok(!med.fakta.some(f => /lenke under\)\.$/.test(f) && /tabell 2-1/.test(f)), "ingen ren henvisning");
   assert.ok(med.fakta.some(f => /^Klimaprofilen for .+ kommune/.test(f)));
   const uten = Tm.byggTema("framtid", ctx({ prosjekt: prosjekt(["jord"]) }));
   assert.ok(!uten.kilder.some(k => /Jaedicke/.test(k.tekst)));
+  assert.ok(!uten.fakta.some(f => /tabell 2-1/.test(f)));
   const ingen = Tm.byggTema("framtid", ctx({ klimaprofil: null }));
   sjekkResultat("framtid", ingen);
 });
@@ -229,4 +236,27 @@ test("flere valgte celler gir døgnsnitt og oppgir det", () => {
   const p = T.oppdater(prosjekt(), "losne.celler", [{ i: MET.ci, j: MET.cj }, { i: MET.ci + 1, j: MET.cj }]);
   const r = Tm.byggTema("frysetine", ctx({ met, prosjekt: p }));
   assert.ok(r.fakta[0].startsWith("Seriene er døgnsnitt av de 2 valgte cellene"), r.fakta[0]);
+});
+
+test("vind skriver kriteriet for retningen med størst andel", () => {
+  const r = Tm.byggTema("vind", ctx());
+  assert.ok(r.fakta.some(f => /^Retningen med størst andel av nysnømengden er [A-ZØ]+ \(\d+ % av nysnømengden, .*\), med 8 sektorer\.$/.test(f)), r.fakta.join("\n"));
+});
+
+test("vannpaasno: ingen dupliserte kolonneoverskrifter, heller ikke med T = 100", () => {
+  for (const T100 of [true, false]) {
+    const p = T100 ? T.oppdater(prosjekt(), "krav", { kilde: "TEK17", klasse: "S1", T: 100 }) : prosjekt();
+    for (const t of Tm.byggTema("vannpaasno", ctx({ prosjekt: p })).tabeller) assert.strictEqual(new Set(t.kolonner).size, t.kolonner.length, t.kolonner.join(" / "));
+  }
+});
+
+test("nysnoregn: tekst, tabell og figur dekker samme vinterår", () => {
+  const r = Tm.byggTema("nysnoregn", ctx());
+  const m = r.fakta.map(f => /^Det er (\d+) hendelser i vinterårene 1958\/59–2024\/25 \(1\. september 1958 til 31\. august 2025, 67 vinterår\)/.exec(f)).find(Boolean);
+  assert.ok(m, r.fakta.join("\n"));
+  const fig = r.figurer.find(f => f.id === "nysnoregn-aar");
+  assert.strictEqual(fig.data[0].x[0], 1959);
+  assert.strictEqual(fig.data[0].x[fig.data[0].x.length - 1], 2025);
+  assert.strictEqual(fig.data[0].y.reduce((a, b) => a + b, 0), +m[1]);
+  assert.ok(r.tabeller[0].rader.length <= +m[1]);
 });
