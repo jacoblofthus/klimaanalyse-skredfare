@@ -252,7 +252,7 @@ async function felles(page, d, navn) {
     let q = AVKTilstand.oppdater(AVKApp.prosjekt(), 'temaer.nysno3.vurdering', 'Snøvurdering 789');
     q = AVKTilstand.oppdater(q, 'skredtyper', ['jord']);
     // samtidig: Plotly mangler, spenntabellene mangler og døgnnedbør venter på data
-    const o = Object.assign({ temaer: 'alle' }, AVKEksport.opsjoner(q), { grunnlag: null, venter: id => id === 'doegnnedbor' });
+    const o = Object.assign({ temaer: 'alle' }, AVKEksport.opsjoner(q), { grunnlag: null, venter: id => id === 'doegnnedbor', utdatert: () => false });
     const P = window.Plotly; window.Plotly = undefined;
     let blob; try { blob = await AVKEksport.lagDocx(q, o); } finally { window.Plotly = P; }
     const u8 = new Uint8Array(await blob.arrayBuffer()); let s = '';
@@ -272,6 +272,23 @@ async function felles(page, d, navn) {
   const dn3 = d3.avsnitt.findIndex(a => a.stil === 'Heading3' && a.tekst === 'Døgnnedbør og vanntilførsel');
   assert.strictEqual(d3.avsnitt[dn3 + 1].tekst, 'Klimadata var ikke ferdig hentet da filen ble laget.');
   assert.ok(g3.includes('Klimadata var ikke ferdig hentet da filen ble laget.'));
+
+  // ---------- skredtypene er endret etter hentingen: temaer som bygger på hentede data, får gul merknad
+  const b64u = await p.evaluate(async () => {
+    const q = AVKTilstand.oppdater(AVKApp.prosjekt(), 'skredtyper', ['jord']);
+    const blob = await AVKEksport.lagDocx(q, Object.assign({ temaer: ['doegnnedbor'] }, AVKEksport.opsjoner(q)));
+    const u8 = new Uint8Array(await blob.arrayBuffer()); let s = '';
+    for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+    return btoa(s);
+  });
+  const fu = path.join(UT, 'utdatert.docx');
+  fs.writeFileSync(fu, Buffer.from(b64u, 'base64'));
+  const du = lesDocx(fu);
+  const UTDATERT = 'Klimadata var ikke hentet for valgte skredtyper da filen ble laget.';
+  assert.ok(gul(du).includes(UTDATERT), 'gul merknad for data hentet for andre skredtyper: ' + gul(du).slice(0, 5));
+  assert.doesNotMatch(du.tekst, /Klimadata var ikke ferdig hentet/, 'ikke i tillegg merknaden om venting');
+  const dnu = du.avsnitt.findIndex(a => a.stil === 'Heading3' && a.tekst === 'Døgnnedbør og vanntilførsel');
+  assert.strictEqual(du.avsnitt[dnu + 1].tekst, UTDATERT);
 
   await ctx.close();
   assert.deepStrictEqual(feil, []);

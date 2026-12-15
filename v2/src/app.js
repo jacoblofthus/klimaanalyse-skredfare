@@ -114,7 +114,7 @@
 
   function vis() {
     const p = S.p, f1 = T.starttrinnFerdig(p, 1), f2 = T.starttrinnFerdig(p, 2);
-    const punkt = gyldigPunkt(p.nord, p.ost), endret = S.henting && S.henting.nokkel !== nokkel(p);
+    const punkt = gyldigPunkt(p.nord, p.ost), endret = utdatert(p);
     $("ferdig-1").disabled = !f1 || S.starter;
     $("ferdig-1").textContent = endret ? "Hent data for de nye valgene" : "Gå videre til krav";
     $("ferdig-1-hjelp").textContent =
@@ -356,6 +356,15 @@
     return true;
   }
 
+  // Knappen «Hent data for de nye valgene» i temakortene: ny henting for punktet og skredtypene som er valgt nå.
+  async function hentNyeValg() {
+    if (!T.starttrinnFerdig(S.p, 1) || S.starter || !utdatert()) return;
+    $("punkt-melding").textContent = "";
+    S.starter = true; vis();
+    try { await startHentingHvisLand(); } finally { S.starter = false; }
+    vis();
+  }
+
   async function ferdig1() {
     if (!T.starttrinnFerdig(S.p, 1) || S.starter) return;
     $("punkt-melding").textContent = "";
@@ -416,9 +425,12 @@
     if (!m.has(T)) m.set(T, A.doegnnedborT(met, T));
     return m.get(T);
   }
+  // Hentingen gjelder et annet punkt eller andre skredtyper enn prosjektet (p) har nå.
+  const utdatert = (p = S.p) => !!S.henting && S.henting.nokkel !== nokkel(p);
+  // MET-data bare når de er hentet for punktet og skredtypene prosjektet har nå (ellers stille hull i temaene).
   function metKlar() {
-    const H = S.henting, p = S.p;
-    return H && H.metFerdig && !H.metFeil && H.met && H.nord === p.nord && H.ost === p.ost ? H.met : null;
+    const H = S.henting;
+    return H && H.metFerdig && !H.metFeil && H.met && !utdatert() ? H.met : null;
   }
   // Rastervalg ut fra skredtyper: nysnø for snøskred, nedbør for sørpe, jord og stein, døgnnedbør når temaet er aktivt.
   function rasterValg(p) {
@@ -780,7 +792,7 @@
     $("pm-apne-fil").addEventListener("click", () => $("pm-fil").click());
     $("pm-fil").addEventListener("change", e => { const f = e.target.files[0]; e.target.value = ""; if (f) aapneFil(f); });
     initTrinn3();
-    if (Kort) Kort.init({ prosjekt: () => S.p, henting: () => S.henting, metKlar, endre, provIgjen: provIgjenKilde,
+    if (Kort) Kort.init({ prosjekt: () => S.p, henting: () => S.henting, metKlar, utdatert, hentNyeValg, endre, provIgjen: provIgjenKilde,
       synlig: () => S.aapnet >= 4, kommuner });
 
     let p = null;

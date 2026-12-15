@@ -1,7 +1,7 @@
 /* Temakort: forventning → figur og fakta → vurdering for hvert aktivt tema, «Flere temaer», statuslinjen og
    den samlede kildelisten. Kortene bygges én gang per tema og oppdateres på stedet, så fokus og skriving i
    tekstfeltene ikke forstyrres. Verktøyets tekst er bare fakta; vurderingen skriver brukeren.
-   app.js kobler til med AVKKort.init({prosjekt, henting, metKlar, endre, provIgjen, synlig, kommuner}) og kaller vis(). */
+   app.js kobler til med AVKKort.init({prosjekt, henting, metKlar, utdatert, hentNyeValg, endre, provIgjen, synlig, kommuner}) og kaller vis(). */
 (function (root) {
   "use strict";
   const T = root.AVKTilstand, Tem = root.AVKTemaer, V = root.AVKVarsler, K = root.AVKlima;
@@ -73,8 +73,18 @@
 
   // Varselkildene temaet bygger på: terskel bare MET, varselhistorikken alle kildene for skredtypene.
   const varselKilder = (t, p) => !(t.krever || []).includes("varsler") ? [] : t.id === "terskel" ? ["met"] : V.kilderFor(p.skredtyper);
-  // Tekst når kortet venter på data som hentes, ellers null.
+  // Tekst når temaet bygger på hentede data, men hentingen gjelder et annet punkt eller andre skredtyper enn p, ellers null.
+  function utdatert(t, p) {
+    const H = A.henting();
+    if (!H || !A.utdatert || !A.utdatert(p)) return null;
+    if (!(t.krever || []).some(k => MET_VAR.has(k)) && !varselKilder(t, p).length) return null;
+    return H.nord !== p.nord || H.ost !== p.ost ? "Klimadata er hentet for et annet punkt. Hent data for de nye valgene."
+      : "Klimadata er hentet for andre skredtyper. Hent data for de nye valgene.";
+  }
+  // Tekst når kortet venter på data som hentes (eller må hentes på nytt), ellers null.
   function venter(t, p) {
+    const u = utdatert(t, p);
+    if (u) return u;
     const H = A.henting(), krever = t.krever || [];
     if (krever.some(k => MET_VAR.has(k))) {
       if (!H || !H.metFerdig) return `Venter på klimadata (${H ? H.pst || 0 : 0} %)`;
@@ -189,7 +199,10 @@
     });
     el.querySelector("button.eksporter-tema").addEventListener("click", () => document.dispatchEvent(new CustomEvent("avk2-eksporter", { detail: { temaer: [id] } })));
     k.fjern.addEventListener("click", () => { const p = A.prosjekt(); A.endre({ tilvalg: (p.tilvalg || []).filter(x => x !== id) }); });
-    k.feilboks.addEventListener("click", e => { const b = e.target.closest("button.prov-igjen"); if (b) A.provIgjen(b.dataset.kilde); });
+    k.feilboks.addEventListener("click", e => {
+      const b = e.target.closest("button.prov-igjen"); if (b) A.provIgjen(b.dataset.kilde);
+      if (e.target.closest("button.hent-nye") && A.hentNyeValg) A.hentNyeValg();
+    });
     if (id === "vind") kobleVind(k, p);
     if (id === "hendelser") kobleHendelser(k);
     if (t.felt) kobleFelt(k, p);
@@ -370,13 +383,15 @@
     k.vis.hidden = vist;
     if (k.hopp) { k.hopp.hidden = vist; k.hopp.disabled = !!behov; }
     k.vis.disabled = !harForv || !!behov;
-    k.hjelp.textContent = vist ? "" : behov || (!harForv ? "Svar på spørsmålet før figur og fakta vises, eller hopp over forventningen." : "");
+    const ny = utdatert(t, p);                              // meldingen står i feilboksen med knapp, ikke også her
+    k.hjelp.textContent = vist || ny ? "" : behov || (!harForv ? "Svar på spørsmålet før figur og fakta vises, eller hopp over forventningen." : "");
     k.fjern.hidden = !aktivViaTilvalg;
     // feil per kilde (Review 3)
-    const feil = feilFor(t, p), sigFeil = JSON.stringify(feil);
+    // data hentet for et annet punkt eller andre skredtyper: melding og knapp for ny henting i stedet for feil fra den hentingen
+    const feil = ny ? [] : feilFor(t, p), sigFeil = JSON.stringify([ny, feil]);
     if (sigFeil !== k.sigFeil) {
       k.sigFeil = sigFeil;
-      k.feilboks.innerHTML = feil.map(f => f.henter
+      k.feilboks.innerHTML = ny ? `<p class="utdatert">${esc(ny)} <button type="button" class="hent-nye">Hent data for de nye valgene</button></p>` : feil.map(f => f.henter
         ? `<p class="hentet-igjen">Henter ${esc(KILDENAVN[f.kilde])} på nytt …</p>`
         : `<p class="feil">Kunne ikke hente ${esc(KILDENAVN[f.kilde])}. Prøv igjen. <button type="button" class="prov-igjen" data-kilde="${f.kilde}">Hent på nytt</button></p>`).join("");
     }
@@ -462,7 +477,7 @@
   // Kalles når et prosjekt åpnes (også en fil med samme id): kortene bygges på nytt fra prosjektets tilstand.
   function nullstill() { S.pid = null; }
 
-  // ctxFor, forventningTekst og venter brukes også av Word-eksporten, så dokumentet viser de samme tallene som kortene.
-  const api = { init, vis, nullstill, ctxFor, forventningTekst, venter };
+  // ctxFor, forventningTekst, venter og utdatert brukes også av Word-eksporten, så dokumentet viser de samme tallene som kortene.
+  const api = { init, vis, nullstill, ctxFor, forventningTekst, venter, utdatert };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.AVKKort = api;
 })(typeof self !== "undefined" ? self : this);

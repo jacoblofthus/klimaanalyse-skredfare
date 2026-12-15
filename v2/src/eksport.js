@@ -14,6 +14,8 @@
   const FIGURFEIL = "Figuren kunne ikke lages.";
   const SPENNFEIL = "Spenntabellen kunne ikke lages.";
   const VENTER = "Klimadata var ikke ferdig hentet da filen ble laget.";
+  const UTDATERT = "Klimadata var ikke hentet for valgte skredtyper da filen ble laget.";
+  const UTDATERT_PUNKT = "Klimadata var ikke hentet for valgt punkt da filen ble laget.";
   const MAKS_FILNAVN = 120;
   const SKREDNAVN = { sno: "snøskred", sorpe: "sørpeskred", jord: "jord- og flomskred", stein: "steinsprang" };
   const VARIGHET = { "1-3t": "1–3 timer", "6-24t": "6–24 timer", "1-3d": "1–3 døgn" };
@@ -136,7 +138,9 @@
       let r = null, feil = null;
       try { r = o.bygg(id); } catch (e) { feil = e; }
       if (r) kilder.push(...r.kilder);
-      if (o.venter && o.venter(id)) ut.push(W.avsnitt([W.gulRun(VENTER)]));
+      const ny = o.utdatert && o.utdatert(id);
+      if (ny) ut.push(W.avsnitt([W.gulRun(ny === "punkt" ? UTDATERT_PUNKT : UTDATERT)]));
+      else if (o.venter && o.venter(id)) ut.push(W.avsnitt([W.gulRun(VENTER)]));
       if (feil) ut.push(W.avsnitt(`Figur og fakta kunne ikke lages for temaet: ${feil.message || feil}`));
       else {
         const forv = o.forventning(t, st, r);
@@ -196,7 +200,9 @@
     const Kort = root.AVKKort, App = root.AVKApp;
     return { bygg: id => Tem.byggTema(id, Kort.ctxFor(p, id)), forventning: Kort.forventningTekst,
       grunnlag: App && App.grunnlag ? App.grunnlag(p) : null, bilde: plotBilde,
-      venter: id => !!(Kort.venter && Kort.venter(Tem.temaFor(id), p)) };
+      venter: id => !!(Kort.venter && Kort.venter(Tem.temaFor(id), p)),
+      // "punkt" når hentingen gjelder et annet punkt, "skredtyper" når den gjelder andre skredtyper, ellers null
+      utdatert: id => { const u = Kort.utdatert && Kort.utdatert(Tem.temaFor(id), p); return u ? (/punkt/.test(u) ? "punkt" : "skredtyper") : null; } };
   }
 
   // ---------------------------------------------------------------- knappene (hendelsen avk2-eksporter fra kort.js)
