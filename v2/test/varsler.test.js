@@ -181,6 +181,19 @@ test("hentVarsler: nettleserens TypeError (400 uten CORS) for måneder etter 202
   assert.ok(r.met.manglende.includes("2026-05") && !r.met.manglende.includes("2026-04"));
 });
 
+test("hentVarsler: feil i en måned midt i perioden gir feil.met og lagres ikke; feil bare i halen gir ingen feil", async () => {
+  const lag = bad => async url => {
+    if (url.includes("api.met.no")) { const p = url.split("period=")[1]; if (bad(p)) throw new TypeError("Failed to fetch"); return { ok: true, status: 200, json: async () => MET }; }
+    return { ok: true, status: 200, json: async () => JORD };
+  };
+  const na = new Date("2026-12-15T12:00:00");
+  const a = await V.hentVarsler({ kommunenr: "1865", lonlat: OSLO, skredtyper: ["jord"], hent: lag(p => p === "2022-05" || p > "2026-04"), na, vent: 0 });
+  assert.ok(a.feil.met);
+  const b = await V.hentVarsler({ kommunenr: "1865", lonlat: OSLO, skredtyper: ["jord"], hent: lag(p => p > "2026-04"), na, vent: 0 });
+  assert.equal(b.feil.met, undefined);
+  assert.equal(b.met.dekket.til, "2026-04");
+});
+
 test("Review 3: vedvarende NVE 500 gir feil.jord og feil.sno med få kall, ikke tomme data", async () => {
   const kall = [];
   const hent = async url => { kall.push(url); return { ok: false, status: 500, json: async () => ({ Message: "x" }) }; };

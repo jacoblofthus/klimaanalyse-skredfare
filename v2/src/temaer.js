@@ -536,7 +536,7 @@
         const sum = (ev, niv) => aar.reduce((s, y) => s + ((M.perAar[y][ev] || {})[niv] || 0), 0);
         ut.fakta.push(`MET-farevarsler med varselområde som dekker punktet, ${M.dekket && M.dekket.til ? `${M.dekket.fra} til ${M.dekket.til}` : `januar 2019–${til}`}: regn ${sum("rain", "gul")} gule, ${sum("rain", "oransje")} oransje og ${sum("rain", "rod")} røde. Styrtregn ${sum("rainFlood", "gul")} gule, ${sum("rainFlood", "oransje")} oransje og ${sum("rainFlood", "rod")} røde. Grønt nivå er ikke med.`);
         for (const t of M.terskler || []) ut.fakta.push(`Terskel i varslene: ${t.event === "rain" ? "regn" : "styrtregn"}, ${t.nivaa === "rod" ? "rødt" : t.nivaa === "gul" ? "gult" : "oransje"} nivå, ${fmt(t.mm)} mm/${t.timer} t (${t.n} varsler).`);
-        if (M.manglende && M.manglende.length) ut.fakta.push(`MET-arkivet har ikke lagt ut disse månedene, som derfor ikke er med: ${M.manglende.join(", ")}.`);
+        if (M.manglende && M.manglende.length) ut.fakta.push(`MET-arkivet hadde ikke data for disse månedene da varslene ble hentet: ${M.manglende.join(", ")}.`);
         if (aar.length) {
           ut.tabeller.push({ tittel: "MET-farevarsler for regn og styrtregn per år", kolonner: ["År", "Regn gult", "Regn oransje", "Regn rødt", "Styrtregn gult", "Styrtregn oransje", "Styrtregn rødt"],
             rader: aar.map(y => [String(y), ...["rain", "rainFlood"].flatMap(ev => ["gul", "oransje", "rod"].map(n => fmt((M.perAar[y][ev] || {})[n] || 0)))]) });

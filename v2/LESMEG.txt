@@ -24,7 +24,7 @@ Nettilgang
 Verktøyet må ha tilgang til disse vertene:
   thredds.met.no    klimadata fra seNorge (MET). Henting tar flere minutter per punkt.
   api01.nve.no      varsler om snøskred, jordskred og flom (NVE). Kan ta flere minutter.
-  api.met.no        farevarsler (MET Alerts).
+  api.met.no        farevarsler (MET Alerts). Arkivet dekker bare månedene det har data for; perioden som er dekket, står i faktateksten.
   wms.geonorge.no   bakgrunnskart.
 Ingen andre verter brukes. Hvis én kilde feiler, viser bare de temaene som trenger den, en melding med knapp for nytt forsøk. De andre temaene og eksporten virker.
 Punkter i sjø eller utenfor seNorge gir meldingen «Punktet ligger utenfor seNorge-dataene (sjø eller utenfor Norge). Velg et punkt på land.»

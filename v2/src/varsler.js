@@ -249,10 +249,21 @@
       }
       if (fremdrift) fremdrift({ kilde: "met", ferdig: ++ferdig, totalt: perioder.length });
     });
+    // Én gang til for månedene som feilet (kan være tilfeldig nettverksfeil), men ikke når alle feilet.
+    if (feilet.size < perioder.length) await parallelt([...feilet].sort(), 4, async p => {
+      try {
+        const d = await hentJson(hent, MET_ARKIV + p, valg);
+        for (const f of (d && d.features) || []) if (f.properties && (f.properties.event === "rain" || f.properties.event === "rainFlood") && punktIPolygon(lonlat, f.geometry)) treff.push(f);
+        feilet.delete(p);
+      } catch (e) { /* forblir feilet */ }
+    });
     const lykkes = perioder.filter(p => !feilet.has(p));
-    if (perioder.length && (!lykkes.length || feilet.size * 2 > perioder.length)) throw new Error("MET svarte ikke med varselarkiv");
-    const til = lykkes.length ? lykkes[lykkes.length - 1] : null;
-    return { ...tellMet(treff, lonlat), manglende: [...feilet].sort(), dekket: { fra: MET_FRA, til } };
+    if (perioder.length && !lykkes.length) throw new Error("MET svarte ikke med varselarkiv");
+    const til = lykkes[lykkes.length - 1];
+    // Bare en sammenhengende hale etter siste vellykkede måned regnes som «ikke lagt ut»; hull før den er feil.
+    const hull = [...feilet].filter(p => p < til);
+    if (hull.length) throw new Error(`MET svarte ikke for ${hull.join(", ")}`);
+    return { ...tellMet(treff, lonlat), manglende: [...feilet].sort(), dekket: { fra: MET_FRA, til: til || null } };
   }
 
   // ---- mellomlager: resultat uten feil lagres i 30 døgn (IndexedDB i nettleseren; uten IndexedDB, som i Node, ikke lagret)

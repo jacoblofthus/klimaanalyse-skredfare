@@ -143,7 +143,7 @@ async function kjorPunkt(browser, pk, logg) {
   await p.waitForTimeout(2000);
   const kortTekst = await p.$$eval('section.kort', ks => ks.map(k => ({ id: k.dataset.tema, tekst: k.innerText.replace(/\s+/g, ' ').trim(), figurer: k.querySelectorAll('.js-plotly-plot').length })));
   for (const k of kortTekst) {
-    if (/undefined|NaN|\[object|null/.test(k.tekst)) avvik.push(`${k.id}: tekst med undefined/NaN/null: ${(/.{0,60}(undefined|NaN|\[object|null).{0,60}/.exec(k.tekst) || [''])[0]}`);
+    if (/undefined|NaN|\[object|\bnull\b/.test(k.tekst)) avvik.push(`${k.id}: tekst med undefined/NaN/null: ${(/.{0,60}(undefined|NaN|\[object|\bnull\b).{0,60}/.exec(k.tekst) || [''])[0]}`);
     if (/mangler data|Kunne ikke hente/i.test(k.tekst)) avvik.push(`${k.id}: «${(/.{0,60}(mangler data|Kunne ikke hente).{0,80}/i.exec(k.tekst) || [''])[0]}»`);
   }
   const fakta = await p.evaluate(() => {
@@ -174,7 +174,7 @@ async function kjorPunkt(browser, pk, logg) {
   const status = Object.fromEntries(d.rader.slice(1, 1 + aktive.length));
   logg(`[${pk.id}] status i Word: ${JSON.stringify(status)}`);
 
-  const sammendrag = { punkt: pk.id, navn: pk.navn, sekMet: sMet, sekVarsler: sVarsler, sekTotalt: sek(), forespørsler, andreVerter: andre, avvik, sidefeil: feil, nettverksfeil: { antall: nettstoy.length, eksempler: [...new Set(nettstoy.map(t => t.replace(/\d{4}-\d{2}(-\d{2})?/g, 'D').replace(/\/\d+\/1\//, '/ID/1/').slice(0, 220)))].slice(0, 6) } };
+  const sammendrag = { punkt: pk.id, navn: pk.navn, sekMet: sMet, sekVarsler: sVarsler, sekTotalt: sek(), forespørsler, andreVerter: andre, avvik, sidefeil: feil, varslerFeil: h.varslerFeil, nettverksfeil: { antall: nettstoy.length, eksempler: [...new Set(nettstoy.map(t => t.replace(/\d{4}-\d{2}(-\d{2})?/g, 'D').replace(/\/\d+\/1\//, '/ID/1/').slice(0, 220)))].slice(0, 6) } };
   await ctx.close();
   return sammendrag;
 }
@@ -190,6 +190,10 @@ async function kjorPunkt(browser, pk, logg) {
   for (const pk of valgt) alle.push(await kjorPunkt(b, pk, logg));
   await b.close();
   console.log('\nSAMMENDRAG\n' + JSON.stringify(alle, null, 2));
-  for (const s of alle) assert.deepStrictEqual(s.sidefeil, [], `punkt ${s.punkt}: ingen sidefeil`);
+  for (const s of alle) {
+    assert.deepStrictEqual(s.sidefeil, [], `punkt ${s.punkt}: ingen sidefeil`);
+    assert.deepStrictEqual(s.andreVerter, {}, `punkt ${s.punkt}: bare de fire vertene brukes`);
+    assert.deepStrictEqual(s.varslerFeil, {}, `punkt ${s.punkt}: ingen varselfeil`);
+  }
   console.log('OK', UT);
 })().catch(e => { console.error(e); process.exit(1); });
