@@ -548,6 +548,7 @@
     if (har("sno") || har("sorpe")) {
       kilder.push(KILDE.nveSno);
       const N = vis("sno");
+      if (N) ut.fakta.push("Snøskredregion er funnet via kommunen punktet ligger i; en kommune kan ligge delvis i regionen.");
       if (N && N.utenforRegion) ut.fakta.push("Ingen snøskredvarsling for området. Antall døgn med faregrad 4 eller 5 er 0.");
       else if (N) {
         const naa = na || new Date(), siste = naa.getMonth() >= 8 ? naa.getFullYear() + 1 : naa.getFullYear();

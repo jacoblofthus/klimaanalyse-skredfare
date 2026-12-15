@@ -244,7 +244,9 @@
         for (const f of (d && d.features) || []) if (f.properties && (f.properties.event === "rain" || f.properties.event === "rainFlood") && punktIPolygon(lonlat, f.geometry)) treff.push(f);
       } catch (e) {
         // MET-arkivet svarer 400 (uten CORS-header, så nettleseren melder TypeError «Failed to fetch») for måneder det
-        // ikke har lagt ut ennå. Enhver feil teller som manglende måned; feil settes bare hvis mer enn halvparten svikter.
+        // ikke har lagt ut ennå. Enhver feil teller her som manglende måned; etter ett nytt forsøk godtas bare en
+        // sammenhengende hale av manglende måneder etter siste vellykkede måned. Hull før den, eller at alle måneder
+        // feiler, gir feil for hele MET-kilden (se under).
         feilet.add(p);
       }
       if (fremdrift) fremdrift({ kilde: "met", ferdig: ++ferdig, totalt: perioder.length });

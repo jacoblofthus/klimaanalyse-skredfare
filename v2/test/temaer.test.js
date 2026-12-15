@@ -175,6 +175,10 @@ test("varsler: utenfor snøskredregion, sammenslåing av regioner og vintre med 
   assert.ok(r.fakta.includes("NVE svarte ikke for disse vintrene og varslingsregionene: 2012/13 (region 3015), 2013/14 (region 3015)."), r.fakta.join("\n"));
   assert.ok(r.fakta.some(f => /^I alt 4 døgn\. Vintre der alle varslingsregionene har data: 2014\/15, .*2026\/27\.$/.test(f)), r.fakta.join("\n"));
   assert.ok(!r.fakta.some(f => /jordskred/.test(f)), "bare snøskred når bare sno er valgt");
+  const via = "Snøskredregion er funnet via kommunen punktet ligger i; en kommune kan ligge delvis i regionen.";
+  assert.ok(r.fakta.includes(via), "koblingen via kommune står som fakta");
+  assert.ok(u.fakta.includes(via), "også når punktet er utenfor snøskredregion");
+  assert.deepStrictEqual(Tm.sjekkFakta(r.fakta), []);
 });
 
 test("nysnø fulgt av regn og vann på snø oppgir parametrene", () => {
