@@ -348,10 +348,10 @@
     const terskler = [];
     if (!varsler || (varsler.feil && varsler.feil.met)) ut.fakta.push("Varsler fra MET kunne ikke hentes.");
     else if (varsler.met) {
-      const mt = metTerskler(varsler), til = sisteAar(na);
-      if (!mt.length) ut.fakta.push(`Ingen MET-farevarsler på gult nivå for regn per 24 t dekker punktet fra januar 2019 til ${til}.`);
+      const mt = metTerskler(varsler), til = sisteAar(na), D = varsler.met.dekket && varsler.met.dekket.til ? varsler.met.dekket : null;
+      if (!mt.length) ut.fakta.push(`Ingen MET-farevarsler på gult nivå for regn per 24 t dekker punktet ${D ? `i perioden ${D.fra} til ${D.til}` : `fra januar 2019 til ${til}`}.`);
       for (const t of mt) terskler.push({ mm: t.mm, navn: `${fmt(t.mm)} mm/24 t (MET gult nivå)`,
-        tekst: `Terskel ${fmt(t.mm)} mm/24 t (METs gule nivå for regn i området, ${fmt(t.n)} varsler 2019–${til}).` });
+        tekst: `Terskel ${fmt(t.mm)} mm/24 t (METs gule nivå for regn i området, ${fmt(t.n)} varsler ${D ? `${D.fra} til ${D.til}` : `2019–${til}`}).` });
     } else ut.fakta.push("Varsler fra MET er ikke hentet.");
     const an = A.aarsnormal(rr, t0);
     if (tall(an)) {
@@ -624,7 +624,7 @@
         const spor = [{ type: "bar", x, y: idx.map(i => rr[i]), name: "Nedbør rr (mm)", marker: { color: P.BLA } }];
         if (s.fsw) spor.push({ type: "bar", x, y: idx.map(i => s.fsw[i]), name: "Nysnø fsw (mm)", marker: { color: P.HNW } });
         if (s.tg) spor.push({ type: "scatter", mode: "lines+markers", x, y: idx.map(i => s.tg[i]), name: "Temperatur (°C)", yaxis: "y2", line: { color: P.ROD } });
-        ut.figurer.push({ id: `hendelse-${h.dato}`, data: spor, layout: lay(`Døgnverdier rundt ${datoTekst(h.dato)}`, { barmode: "group", xaxis: akse(""), yaxis: akse("mm", { rangemode: "tozero" }),
+        ut.figurer.push({ id: `hendelse-${h.dato}`, data: spor, layout: lay(`Døgnverdier rundt ${datoTekst(h.dato)}`, { barmode: "group", xaxis: akse("", { type: "date", tickformat: "%d.%m.", hoverformat: "%d.%m.%Y" }), yaxis: akse("mm", { rangemode: "tozero" }),
           yaxis2: akse("Temperatur (°C)", { overlaying: "y", side: "right", showgrid: false, zeroline: true, zerolinecolor: "#999" }),
           shapes: [{ type: "line", xref: "x", yref: "paper", x0: h.dato, x1: h.dato, y0: 0, y1: 1, line: { color: "#999", dash: "dash", width: 1 } }] }) });
       }
@@ -650,6 +650,8 @@
     "Vær: reduserende tendens, mer regn på snø, men totalt mye mindre snødekket areal og kortere periode med snødekke (Jaedicke mfl. 2022, tabell 2-1).",
     "Snødekke: reduserende tendens, mindre areal som er dekket av snø og kortere varighet av snødekket (Jaedicke mfl. 2022, tabell 2-1).",
   ];
+  /** hoydebaand(note) -> "600–900" | null: høydebåndet klimaprofilen oppgir for en indeks. */
+  const hoydebaand = note => { const m = String(note || "").match(/arealet\s+som\s+ligger\s+(\d+\s*[–-]\s*\d+)\s+meter\s+over\s+havet/); return m ? m[1].replace(/\s*[–-]\s*/, "–") : null; };
   const rensMd = s => String(s).replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/\*\*?([^*]+)\*\*?/g, "$1").replace(/ /g, " ").replace(/\s+/g, " ").trim();
   function byggFramtid({ met, prosjekt, klimaprofil }) {
     const kilder = [KILDE.kssProfil, KILDE.senorge, KILDE.lussana];
@@ -658,13 +660,17 @@
     const kp = klimaprofil && klimaprofil.kommune ? klimaprofil : null;
     if (kp) {
       const K = kp.kommune, F = kp.fylke, key = K.key || {};
-      ut.fakta.push(`Klimaprofilen for ${K.navn} kommune (Norsk klimaservicesenter, oppdatert ${K.oppdatert || "uten dato"}) viser endring fra 1991–2020 til 2071–2100 for et høyt utslippsscenario (SSP3-7.0). Kommunetallene gjelder arealet 0–300 moh.`);
+      ut.fakta.push(`Klimaprofilen for ${K.navn} kommune (Norsk klimaservicesenter, oppdatert ${K.oppdatert || "uten dato"}) viser endring fra 1991–2020 til 2071–2100 for et høyt utslippsscenario.`);
       if (key.temperature) ut.fakta.push(`Årsmiddeltemperaturen endres med ${rensMd(key.temperature[1])} (klimaprofilen).`);
       if (key.precipitation) ut.fakta.push(`Årsnedbøren endres med ${rensMd(key.precipitation[1])} (klimaprofilen).`);
       if (key.snow && key.snow[1]) ut.fakta.push(`${rensMd(key.snow[0])} ${rensMd(key.snow[1])} (klimaprofilen: ${rensMd(key.snow[2] || "").toLowerCase()}).`);
-      const rad = id => { const t = K.tall && K.tall[id]; if (!t || !Array.isArray(t.v)) return null; const d = rensMd(t.def || ""); return [`${rensMd(t.tittel).replace("nebør", "nedbør")}${d ? ` (${d})` : ""}, ${rensMd(t.enhet)}`, ...t.v.map(rensMd)]; };
-      const rader = ["tas0lt", "dzc", "pr20mm", "pr997", "swe120ge"].map(rad).filter(r => r && r.length === 4);
-      if (rader.length) ut.tabeller.push({ tittel: `Klimaindekser for ${K.navn} kommune (0–300 moh.), høyt utslippsscenario. Framtidsverdier er spenn mellom 10- og 90-persentil (Norsk klimaservicesenter).`,
+      const ider = ["tas0lt", "dzc", "pr20mm", "pr997", "swe120ge"].filter(id => { const t = K.tall && K.tall[id]; return t && Array.isArray(t.v) && t.v.length === 3; });
+      const baand = ider.map(id => hoydebaand(K.tall[id].note));
+      const felles = baand.length && baand.every(b => b && b === baand[0]) ? baand[0] : null;
+      const rader = ider.map((id, i) => { const t = K.tall[id], d = rensMd(t.def || "");
+        return [`${rensMd(t.tittel).replace("nebør", "nedbør")}${d ? ` (${d})` : ""}${!felles && baand[i] ? `, arealet ${baand[i]} moh.` : ""}, ${rensMd(t.enhet)}`, ...t.v.map(rensMd)]; });
+      if (felles) ut.fakta.push(`Klimaindeksene i tabellen gjelder arealet ${felles} moh. i kommunen (klimaprofilen).`);
+      if (rader.length) ut.tabeller.push({ tittel: `Klimaindekser for ${K.navn} kommune${felles ? ` (${felles} moh.)` : ""}, høyt utslippsscenario. Framtidsverdier er spenn mellom 10- og 90-persentil (Norsk klimaservicesenter).`,
         kolonner: ["Indeks", "1991–2020", "2041–2070", "2071–2100"], rader });
       if (key.skred && key.skred.length) ut.tabeller.push({ tittel: `Forventet utvikling for skredtyper i ${K.navn} kommune, sitert fra klimaprofilen (Norsk klimaservicesenter)`,
         kolonner: ["Skredtype", "Klimaprofilens tekst"], rader: key.skred.map(([t, h]) => [rensMd(t), rensMd(h)]) });

@@ -136,6 +136,25 @@ test("terskel oppgir kilde og verdi for METs gule nivå og Sandersen", () => {
   assert.ok(!r.fakta.some(f => /90 mm/.test(f) && /^Terskel/.test(f)), "oransje terskel brukes ikke som gul");
 });
 
+test("terskel: perioden for MET-varslene er den dekkede perioden fra arkivet", () => {
+  const met = Object.assign({}, VARSLER.met, { dekket: { fra: "2019-01", til: "2026-04" } });
+  const r = Tm.byggTema("terskel", ctx({ varsler: Object.assign({}, VARSLER, { met }) }));
+  assert.ok(r.fakta.includes("Terskel 60 mm/24 t (METs gule nivå for regn i området, 14 varsler 2019-01 til 2026-04)."), r.fakta.join("\n"));
+  const ingen = Tm.byggTema("terskel", ctx({ varsler: Object.assign({}, VARSLER, { met: Object.assign({}, met, { terskler: [] }) }) }));
+  assert.ok(ingen.fakta.includes("Ingen MET-farevarsler på gult nivå for regn per 24 t dekker punktet i perioden 2019-01 til 2026-04."), ingen.fakta.join("\n"));
+});
+
+test("datoakser har norsk format (ikke engelske månedsnavn)", () => {
+  for (const id of IDER) for (const f of Tm.byggTema(id, ctx()).figurer) {
+    const xa = f.layout.xaxis || {};
+    const datoer = f.data.some(d => Array.isArray(d.x) && d.x.some(x => typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x)));
+    if (datoer && !xa.ticktext) assert.strictEqual(xa.tickformat, "%d.%m.", `${f.id}: tickformat`);
+  }
+  const h = Tm.byggTema("hendelser", ctx()).figurer.find(f => f.id === "hendelse-2020-02-10");
+  assert.ok(h, "hendelsesfigur");
+  assert.strictEqual(h.layout.xaxis.tickformat, "%d.%m.");
+});
+
 test("varselkilde med feil: byggTema kaster ikke og sier at varslene ikke kunne hentes", () => {
   const v = { feil: { met: "HTTP 500", jord: "nett" }, sno: VARSLER.sno };
   const r = Tm.byggTema("varsler", ctx({ varsler: v }));
@@ -219,6 +238,25 @@ test("framtid: klimaprofil, og Jaedicke mfl. (2022) bare med sorpe", () => {
   assert.ok(!uten.fakta.some(f => /tabell 2-1/.test(f)));
   const ingen = Tm.byggTema("framtid", ctx({ klimaprofil: null }));
   sjekkResultat("framtid", ingen);
+});
+
+test("framtid: høydebåndet leses fra klimaprofilen, ikke fastkodet (Hemsedal 3326, Haugesund 1106)", () => {
+  const hem = Tm.byggTema("framtid", ctx({ klimaprofil: Tm.klimaprofilFor(KSS, "3326"), kommunenr: "3326" }));
+  sjekkResultat("framtid", hem);
+  const tH = tekstAv(hem);
+  assert.ok(!/0–300 moh/.test(tH), "ikke 0–300 moh. for Hemsedal");
+  assert.ok(!/SSP/.test(tH), "ingen SSP-betegnelse");
+  assert.ok(/600–900 moh\./.test(tH), "600–900 moh. fra klimaprofilen");
+  assert.ok(hem.fakta[0].includes("høyt utslippsscenario"));
+  const tab = hem.tabeller.find(t => /^Klimaindekser/.test(t.tittel));
+  assert.ok(tab, "indekstabell");
+  const topp = tab.rader.find(r => /topptur/i.test(r[0]));
+  if (topp) assert.ok(/900–1200 moh\./.test(topp[0]), "eget høydebånd for topptursesongen: " + topp[0]);
+  const hau = Tm.byggTema("framtid", ctx({ klimaprofil: Tm.klimaprofilFor(KSS, "1106"), kommunenr: "1106" }));
+  sjekkResultat("framtid", hau);
+  const tHa = tekstAv(hau);
+  assert.ok(!/arealet [\d–]+ moh\.|\d+–\d+ moh\./.test(tHa), "ingen høydeangivelse når profilen ikke har den");
+  assert.ok(!/SSP/.test(tHa));
 });
 
 test("temaer uten data kaster ikke", () => {
