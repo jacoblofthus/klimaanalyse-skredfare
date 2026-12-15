@@ -168,3 +168,17 @@ test("hentVarsler: MET 400 for måneder som ikke er lagt ut gir manglende måned
   const b = await V.hentVarsler({ kommunenr: "1865", lonlat: OSLO, skredtyper: ["jord"], hent: hent400("2019-01"), na: NA, vent: 0 });
   assert.ok(b.feil.met);
 });
+
+test("Review 3: vedvarende NVE 500 gir feil.jord og feil.sno med få kall, ikke tomme data", async () => {
+  const kall = [];
+  const hent = async url => { kall.push(url); return { ok: false, status: 500, json: async () => ({ Message: "x" }) }; };
+  const a = await V.hentVarsler({ kommunenr: "1865", lonlat: OSLO, skredtyper: ["jord"], hent: async (u, o) => u.includes("api.met.no") ? stub()(u, o) : hent(u), na: NA, vent: 0 });
+  assert.ok(a.feil.jord);
+  assert.equal(a.jord, undefined);
+  assert.ok(kall.length <= 30, `kall ${kall.length}`);
+  kall.length = 0;
+  const b = await V.hentVarsler({ kommunenr: "1865", lonlat: OSLO, skredtyper: ["sno"], hent, na: NA, vent: 0 });
+  assert.ok(b.feil.sno);
+  assert.equal(b.sno, undefined);
+  assert.ok(kall.length <= 100, `kall ${kall.length}`);
+});

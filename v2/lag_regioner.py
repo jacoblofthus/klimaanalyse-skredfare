@@ -2,7 +2,7 @@
 Henter Detail for hver kjente regions-id for én uke og leser MunicipalityList. Kjøres sjelden, for hånd."""
 import json, os, urllib.request
 HER = os.path.dirname(os.path.abspath(__file__))
-UA = "klimaanalyse-skredfare/2 github.com/jacoblofthus/klimaanalyse-skredfare"
+UA = "klimaanalyse-skredfare/2"
 URL = "https://api01.nve.no/hydrology/forecast/avalanche/v6.3.0/api/AvalancheWarningByRegion/Detail/{r}/1/2023-12-01/2023-12-07"
 
 def hent(r):

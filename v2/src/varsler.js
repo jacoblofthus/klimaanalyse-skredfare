@@ -8,6 +8,7 @@
   const JORD_FRA_AAR = 2013;            // NVEs jordskredvarsling
   const SNO_FRA_VINTER = 2013;          // vinter 2012/13 (1.9.–31.8.)
   const MET_FRA = "2019-01";
+  const MAKS_500_PAA_RAD = 5;           // så mange HTTP 500 på rad regnes som driftsstans, ikke enkeltdøgn med feil
   const HENT_MED_TIDSAVBRUDD_MS = 120000;
   const NIVAA = { 2: "gul", 3: "oransje", 4: "rod" };
 
@@ -177,25 +178,27 @@
   const dagerMellom = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
 
   // NVE svarer av og til 500 for et tidsrom (enkeltdøgn med feil): del i to til det feilende døgnet er funnet.
-  async function hentJordIntervall(kommunenr, fra, til, hent, valg, alle, manglende) {
+  async function hentJordIntervall(kommunenr, fra, til, hent, valg, alle, manglende, st) {
     try {
       const d = await hentJson(hent, `${NVE_JORD}/${encodeURIComponent(+kommunenr)}/1/${fra}/${til}`, valg);
       if (!Array.isArray(d)) throw new Error("Uventet svar fra NVE (jordskredvarsel)");
       alle.push(...d);
+      st.rad = 0;
     } catch (e) {
       if (!(e instanceof HttpFeil && e.status === 500)) throw e;
+      if (++st.rad >= MAKS_500_PAA_RAD) throw new Error("NVE svarer med feil (HTTP 500) på jordskredvarsler");
       if (fra >= til) { manglende.push(fra); return; }
       const mid = leggTilDager(fra, Math.floor(dagerMellom(fra, til) / 2));
-      await hentJordIntervall(kommunenr, fra, mid, hent, valg, alle, manglende);
-      await hentJordIntervall(kommunenr, leggTilDager(mid, 1), til, hent, valg, alle, manglende);
+      await hentJordIntervall(kommunenr, fra, mid, hent, valg, alle, manglende, st);
+      await hentJordIntervall(kommunenr, leggTilDager(mid, 1), til, hent, valg, alle, manglende, st);
     }
   }
 
   async function hentJord(kommunenr, hent, na, valg) {
     const aar = []; for (let y = JORD_FRA_AAR; y <= na.getFullYear(); y++) aar.push(y);
-    const alle = [], manglende = [];
+    const alle = [], manglende = [], st = { rad: 0 };
     const rask = { ...valg, forsok: Math.min(valg.forsok, 2) };
-    await parallelt(aar, 3, y => hentJordIntervall(kommunenr, `${y}-01-01`, y === na.getFullYear() ? iDag(na) : `${y}-12-31`, hent, rask, alle, manglende));
+    await parallelt(aar, 3, y => hentJordIntervall(kommunenr, `${y}-01-01`, y === na.getFullYear() ? iDag(na) : `${y}-12-31`, hent, rask, alle, manglende, st));
     return { ...tellJordskred(alle), manglende: manglende.sort() };
   }
 
@@ -214,6 +217,7 @@
         if (e instanceof HttpFeil && e.status === 500) manglende.push(`${r}:${v - 1}/${String(v).slice(2)}`); else throw e;
       }
     });
+    if (manglende.length * 2 > sesonger.length) throw new Error("NVE svarer med feil (HTTP 500) på snøskredvarsler");
     return { ...tellSnoskred(alle), utenforRegion: false, manglende: manglende.sort() };
   }
 
