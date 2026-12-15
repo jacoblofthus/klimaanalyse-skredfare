@@ -8,7 +8,7 @@
   const JORD_FRA_AAR = 2013;            // NVEs jordskredvarsling
   const SNO_FRA_VINTER = 2013;          // vinter 2012/13 (1.9.–31.8.)
   const MET_FRA = "2019-01";
-  const MAKS_500_PAA_RAD = 5;           // så mange HTTP 500 på rad regnes som driftsstans, ikke enkeltdøgn med feil
+  const MAKS_KALL_JORD = 400;           // tak på antall jordskredkall (halvering ved enkeltdøgn med feil)
   const HENT_MED_TIDSAVBRUDD_MS = 120000;
   const NIVAA = { 2: "gul", 3: "oransje", 4: "rod" };
 
@@ -177,29 +177,41 @@
   const leggTilDager = (d, n) => { const t = new Date(d + "T00:00:00Z"); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
   const dagerMellom = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
 
-  // NVE svarer av og til 500 for et tidsrom (enkeltdøgn med feil): del i to til det feilende døgnet er funnet.
-  async function hentJordIntervall(kommunenr, fra, til, hent, valg, alle, manglende, st) {
-    try {
-      const d = await hentJson(hent, `${NVE_JORD}/${encodeURIComponent(+kommunenr)}/1/${fra}/${til}`, valg);
-      if (!Array.isArray(d)) throw new Error("Uventet svar fra NVE (jordskredvarsel)");
-      alle.push(...d);
-      st.rad = 0;
-    } catch (e) {
-      if (!(e instanceof HttpFeil && e.status === 500)) throw e;
-      if (++st.rad >= MAKS_500_PAA_RAD) throw new Error("NVE svarer med feil (HTTP 500) på jordskredvarsler");
-      if (fra >= til) { manglende.push(fra); return; }
-      const mid = leggTilDager(fra, Math.floor(dagerMellom(fra, til) / 2));
-      await hentJordIntervall(kommunenr, fra, mid, hent, valg, alle, manglende, st);
-      await hentJordIntervall(kommunenr, leggTilDager(mid, 1), til, hent, valg, alle, manglende, st);
-    }
+  // NVE svarer av og til 500 for et tidsrom (enkeltdøgn med feil). Per år: prøv hele året; ved 500 prøves halvårene.
+  // Feiler både året og begge halvårene, regnes året som feilet. Ellers halveres det feilende halvåret til døgnet er funnet.
+  async function hentJordAar(kommunenr, fra, til, hent, valg, alle, manglende, st) {
+    // true = hentet; false = HTTP 500; andre feil kastes
+    const hentEn = async (f, t) => {
+      if (++st.kall > MAKS_KALL_JORD) throw new Error("For mange mislykkede kall mot NVE (jordskredvarsel)");
+      try {
+        const d = await hentJson(hent, `${NVE_JORD}/${encodeURIComponent(+kommunenr)}/1/${f}/${t}`, valg);
+        if (!Array.isArray(d)) throw new Error("Uventet svar fra NVE (jordskredvarsel)");
+        alle.push(...d); return true;
+      } catch (e) { if (e instanceof HttpFeil && e.status === 500) return false; throw e; }
+    };
+    const halver = (f, t) => { const mid = leggTilDager(f, Math.floor(dagerMellom(f, t) / 2)); return [[f, mid], [leggTilDager(mid, 1), t]]; };
+    const bisekt = async (f, t) => {                     // f..t er kjent å feile
+      if (f >= t) { manglende.push(f); return; }
+      for (const [x, y] of halver(f, t)) if (!await hentEn(x, y)) await bisekt(x, y);
+    };
+    if (await hentEn(fra, til)) return true;
+    const [h1, h2] = halver(fra, til), ok1 = await hentEn(...h1), ok2 = await hentEn(...h2);
+    if (!ok1 && !ok2) return false;
+    if (!ok1) await bisekt(...h1);
+    if (!ok2) await bisekt(...h2);
+    return true;
   }
 
   async function hentJord(kommunenr, hent, na, valg) {
     const aar = []; for (let y = JORD_FRA_AAR; y <= na.getFullYear(); y++) aar.push(y);
-    const alle = [], manglende = [], st = { rad: 0 };
+    const alle = [], manglende = [], feilede = [], st = { kall: 0 };
     const rask = { ...valg, forsok: Math.min(valg.forsok, 2) };
-    await parallelt(aar, 3, y => hentJordIntervall(kommunenr, `${y}-01-01`, y === na.getFullYear() ? iDag(na) : `${y}-12-31`, hent, rask, alle, manglende, st));
-    return { ...tellJordskred(alle), manglende: manglende.sort() };
+    await parallelt(aar, 3, async y => {
+      const ok = await hentJordAar(kommunenr, `${y}-01-01`, y === na.getFullYear() ? iDag(na) : `${y}-12-31`, hent, rask, alle, manglende, st);
+      if (!ok) feilede.push(String(y));
+    });
+    if (feilede.length * 2 > aar.length) throw new Error("NVE svarer med feil (HTTP 500) på jordskredvarsler");
+    return { ...tellJordskred(alle), manglende: [...manglende, ...feilede].sort() };
   }
 
   async function hentSno(regioner, hent, na, valg) {

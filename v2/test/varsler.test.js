@@ -175,10 +175,22 @@ test("Review 3: vedvarende NVE 500 gir feil.jord og feil.sno med få kall, ikke 
   const a = await V.hentVarsler({ kommunenr: "1865", lonlat: OSLO, skredtyper: ["jord"], hent: async (u, o) => u.includes("api.met.no") ? stub()(u, o) : hent(u), na: NA, vent: 0 });
   assert.ok(a.feil.jord);
   assert.equal(a.jord, undefined);
-  assert.ok(kall.length <= 30, `kall ${kall.length}`);
+  assert.ok(kall.length <= 100, `kall ${kall.length}`);
   kall.length = 0;
   const b = await V.hentVarsler({ kommunenr: "1865", lonlat: OSLO, skredtyper: ["sno"], hent, na: NA, vent: 0 });
   assert.ok(b.feil.sno);
   assert.equal(b.sno, undefined);
   assert.ok(kall.length <= 100, `kall ${kall.length}`);
+});
+
+test("Review 3: ett dårlig døgn 5. januar gir manglende døgn, ikke feil.jord", async () => {
+  const hent = async url => {
+    const m = /Municipality\/\d+\/1\/(\d{4}-\d{2}-\d{2})\/(\d{4}-\d{2}-\d{2})$/.exec(url);
+    if (m && m[1] <= `${m[1].slice(0, 4)}-01-05` && `${m[1].slice(0, 4)}-01-05` <= m[2]) return { ok: false, status: 500, json: async () => ({}) };
+    return { ok: true, status: 200, json: async () => (url.includes("/landslide/") ? JORD : MET) };
+  };
+  const r = await V.hentVarsler({ kommunenr: "1865", lonlat: OSLO, skredtyper: ["jord"], hent, na: NA, vent: 0 });
+  assert.deepEqual(r.feil, {});
+  assert.ok(r.jord.manglende.includes("2020-01-05") && r.jord.manglende.length === 11);   // 2013–2023
+  assert.ok(r.jord.perAar[2020]);
 });
