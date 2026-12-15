@@ -4,6 +4,7 @@
   const FEIL_FIL = "Filen er ikke en prosjektfil fra Klimaanalyse skredfare versjon 2.";
   const NOKKEL = "avk2-prosjekt-";
   const tall = v => typeof v === "number" && isFinite(v);
+  const VARIGHETER = ["1-3t", "6-24t", "1-3d"];
   const lagerEllerStandard = l => l || (typeof localStorage !== "undefined" ? localStorage : null);
 
   function nyttProsjekt({ navn, nord, ost }) {
@@ -11,7 +12,8 @@
       versjon: 2,
       id: Date.now().toString(36),
       navn: navn || "",
-      nord, ost,
+      nord: nord === undefined ? null : nord,       // null til punktet er valgt
+      ost: ost === undefined ? null : ost,
       skredtyper: [],
       tilvalg: [],
       krav: null,
@@ -26,7 +28,9 @@
     if (n === 2) return !!p.krav;
     if (n === 3) {
       const l = p.losne;
-      return tall(l.hFra) && tall(l.hTil) && l.celler.length > 0 && (!p.skredtyper.includes("jord") || !!l.felt);
+      const f = l.felt;
+      const feltOk = !!f && tall(f.arealKm2) && f.arealKm2 > 0 && VARIGHETER.includes(f.varighet);
+      return tall(l.hFra) && tall(l.hTil) && l.celler.length > 0 && (!p.skredtyper.includes("jord") || feltOk);
     }
     return false;
   }
@@ -91,14 +95,16 @@
     let p;
     try { p = JSON.parse(s); } catch (e) { throw new Error(FEIL_FIL); }
     const ok = p && typeof p === "object" && p.versjon === 2 && typeof p.id === "string" && p.id
-      && tall(p.nord) && tall(p.ost) && Array.isArray(p.skredtyper)
+      && (p.nord == null || tall(p.nord)) && (p.ost == null || tall(p.ost)) && Array.isArray(p.skredtyper)
       && p.losne && typeof p.losne === "object" && Array.isArray(p.losne.celler)
       && p.temaer && typeof p.temaer === "object" && !Array.isArray(p.temaer);
     if (!ok) throw new Error(FEIL_FIL);
     if (!Array.isArray(p.tilvalg)) p.tilvalg = [];
+    if (p.nord == null) p.nord = null;                     // prosjekt uten punkt (lagret før trinn 1 er ferdig)
+    if (p.ost == null) p.ost = null;
     return p;
   }
 
-  const api = { nyttProsjekt, starttrinnFerdig, temaStatus, aktiveTemaer, oppdater, lagre, hentProsjekt, listProsjekter, tilJson, fraJson };
+  const api = { VARIGHETER, nyttProsjekt, starttrinnFerdig, temaStatus, aktiveTemaer, oppdater, lagre, hentProsjekt, listProsjekter, tilJson, fraJson };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.AVKTilstand = api;
 })(typeof self !== "undefined" ? self : this);

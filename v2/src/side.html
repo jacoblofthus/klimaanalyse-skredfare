@@ -80,9 +80,46 @@ button.stor{width:100%;padding:11px 14px;font-size:16px;margin-top:14px}
 #henting-ferdig{font-weight:600;color:var(--ok)}
 #henting button{margin-top:8px}
 
+/* starttrinn 3: løsneområde */
+#kart-3{flex:none;height:520px;background:#fff;cursor:pointer}
+#felt-blokk .ph{margin-top:18px;padding-top:12px;border-top:1px solid var(--line)}
+.kartvalg{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--line)}
+.kartvalg label{margin:0;color:var(--ink);font-size:14px}.kartvalg select{width:auto;min-width:240px}
+.legende{display:inline-flex;gap:6px;align-items:center;font-size:12px;color:var(--dim)}
+.legende .skala{display:inline-block;width:160px;height:10px;border:1px solid var(--line)}
+#kart3-melding{color:var(--varsel)}
+label.rb{display:flex;gap:8px;align-items:center;color:var(--ink);font-size:14px;margin:6px 0;cursor:pointer}
+input[type=radio]{width:18px;height:18px;accent-color:var(--aks);flex:none;margin:0}
+.spm legend{font-weight:600}
+textarea{resize:vertical;min-height:70px;font-size:14px}
+#spenn-tabell{padding:12px 14px 14px;border-top:1px solid var(--line)}
+#spenn-tabell h3{margin-bottom:6px}
+#spenn-tabell p{margin:6px 0 0;font-size:14px}
+.tabbox{overflow-x:auto}
+table{border-collapse:collapse;font-size:13px}
+th,td{padding:5px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{font-weight:600;background:var(--flate);vertical-align:bottom}
+td.v,th.v{text-align:left;white-space:normal}
+.vv{font-weight:600}
+.spenn{position:relative;height:46px;margin:10px 6px 0}
+.spenn .spor{position:absolute;left:0;right:0;top:18px;height:8px;border-radius:4px;background:light-dark(#cddde9,#23384a)}
+.spenn .mrk{position:absolute;top:10px;width:2px;height:24px;background:var(--ink);transform:translateX(-1px)}
+.spenn .pkt{position:absolute;top:13px;width:18px;height:18px;border-radius:50%;background:var(--rod);border:3px solid var(--bg);transform:translateX(-9px);box-shadow:0 0 0 1px var(--rod)}
+.spenn .vlg{position:absolute;top:12px;width:12px;height:20px;border-radius:2px;background:transparent;border:3px solid #e69500;transform:translateX(-6px)}
+.spenn .tk{position:absolute;top:32px;font-size:11px;color:var(--dim);transform:translateX(-50%);white-space:nowrap}
+.spenn .tk.v{transform:none}.spenn .tk.h{transform:translateX(-100%)}
+.spennforkl{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:var(--dim);margin-top:4px}
+.spennforkl i{display:inline-block;vertical-align:middle;margin-right:5px}
+#varighet-fakta{font-size:13px;margin-top:10px}
+#varighet-fakta p{margin:6px 0}
+#varighet-fakta table{font-size:12px;width:100%}
+#varighet-fakta th,#varighet-fakta td{padding:3px 6px;white-space:normal;text-align:left}
+#ferdig-3-hjelp.ok{color:var(--ok)}
+
 [hidden]{display:none!important}
 .skjult{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
-@media(max-width:1020px){.arbeid{grid-template-columns:1fr}.kartflate{border-right:0;border-bottom:1px solid var(--line)}#kart{min-height:380px}}
+@media(max-width:1020px){#kart-3{height:400px}.arbeid{grid-template-columns:1fr}.kartflate{border-right:0;border-bottom:1px solid var(--line)}#kart{min-height:380px}}
 </style>
 </head>
 <body>
@@ -164,6 +201,57 @@ button.stor{width:100%;padding:11px 14px;font-size:16px;margin-top:14px}
 
   <section id="trinn-3" class="trinn" aria-labelledby="t3-tittel" hidden>
     <h2 id="t3-tittel"><span class="nr">3</span>Løsneområde</h2>
+    <div class="arbeid">
+      <div class="kartflate">
+        <div class="kartvalg"><label for="raster-param">Raster i kartet</label><select id="raster-param"></select><span id="legende-3" class="legende" aria-label="Fargeskala" hidden></span></div>
+        <div id="kart-3" role="application" aria-label="Kart for valg av celler i løsneområdet. Klikk på en celle for å velge eller fjerne den."></div>
+        <div class="kartfot"><span id="kart3-hjelp"></span><span id="musepos-3"></span></div>
+        <p class="kartfot" id="kart3-melding" role="status" hidden></p>
+        <div id="spenn-tabell" aria-live="polite" hidden></div>
+      </div>
+      <div class="panel">
+        <h3 class="ph">Høyde på løsneområdet</h3>
+        <div class="rad">
+          <div><label for="h-fra">Fra (moh.)</label><input id="h-fra" type="number" inputmode="numeric"></div>
+          <div><label for="h-til">Til (moh.)</label><input id="h-til" type="number" inputmode="numeric"></div>
+        </div>
+        <p class="liten feil" id="h-melding"></p>
+
+        <fieldset class="spm" id="spenn-spm">
+          <legend>Tror du punktets celle ligger høyt, midt i eller lavt i spennet for cellene rundt?</legend>
+          <label class="rb"><input type="radio" name="spenn" value="hoyt"> Høyt i spennet</label>
+          <label class="rb"><input type="radio" name="spenn" value="midt"> Midt i spennet</label>
+          <label class="rb"><input type="radio" name="spenn" value="lavt"> Lavt i spennet</label>
+        </fieldset>
+        <button id="vis-spenn" type="button" disabled>Vis spennet</button>
+        <p class="liten" id="vis-spenn-hjelp">Svar på spørsmålet før spennet vises.</p>
+
+        <h3 class="ph">Celler for løsneområdet</h3>
+        <p class="liten" id="valgte-celler">Ingen celler valgt.</p>
+        <label for="celle-begrunnelse">Begrunnelse for cellevalget</label>
+        <textarea id="celle-begrunnelse" rows="3"></textarea>
+
+        <div id="felt-blokk" hidden>
+          <h3 class="ph">Nedbørfelt (jord- og flomskred)</h3>
+          <div class="rad">
+            <div><label for="felt-areal">Areal (km²)</label><input id="felt-areal" type="text" inputmode="decimal" autocomplete="off"></div>
+            <div><label for="felt-helning">Helning (grader)</label><input id="felt-helning" type="text" inputmode="decimal" autocomplete="off"></div>
+          </div>
+          <fieldset class="spm">
+            <legend>Hvilken nedbørvarighet mener du er relevant for feltet?</legend>
+            <label class="rb"><input type="radio" name="varighet" value="1-3t"> 1–3 timer</label>
+            <label class="rb"><input type="radio" name="varighet" value="6-24t"> 6–24 timer</label>
+            <label class="rb"><input type="radio" name="varighet" value="1-3d"> 1–3 døgn</label>
+          </fieldset>
+          <label for="felt-begrunnelse">Begrunnelse for varigheten</label>
+          <textarea id="felt-begrunnelse" rows="3"></textarea>
+          <div id="varighet-fakta"></div>
+        </div>
+
+        <button class="prim stor" id="ferdig-3" type="button" disabled>Ferdig med løsneområdet</button>
+        <p class="liten" id="ferdig-3-hjelp"></p>
+      </div>
+    </div>
   </section>
   <section id="temaer"></section>
   <section id="statuslinje"></section>

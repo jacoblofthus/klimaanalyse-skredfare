@@ -253,8 +253,38 @@
     return { ...tellMet(treff, lonlat), manglende: manglende.sort() };
   }
 
+  // ---- mellomlager: resultat uten feil lagres i 30 døgn (IndexedDB i nettleseren; uten IndexedDB, som i Node, ikke lagret)
+  const LAGER_DOGN = 30;
+  const varselNokkel = (kommunenr, [lon, lat], skredtyper) =>
+    `${String(kommunenr).padStart(4, "0")}|${lon.toFixed(2)}|${lat.toFixed(2)}|${[...new Set(skredtyper)].sort().join(",")}`;
+  const IDB_LAGER = typeof indexedDB === "undefined" ? null : (() => {
+    let dbp = null;
+    const db = () => dbp || (dbp = new Promise((res, rej) => {
+      const q = indexedDB.open("avk2-varsler", 1);
+      q.onupgradeneeded = () => q.result.createObjectStore("svar");
+      q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error);
+    }));
+    const tx = (m, f) => db().then(d => new Promise((res, rej) => {
+      const t = d.transaction("svar", m), r = f(t.objectStore("svar"));
+      t.oncomplete = () => res(r && r.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
+    }));
+    return { hent: k => tx("readonly", st => st.get(k)).then(r => r || null), lagre: (k, post) => tx("readwrite", st => st.put(post, k)) };
+  })();
+
   // skredtyper styrer hva som hentes: jord (NVE) og met for jord og sørpe, sno (NVE) for sno og sørpe.
-  async function hentVarsler({ kommunenr, lonlat, skredtyper = [], hent = (u, o) => fetch(u, o), fremdrift, na = new Date(), forsok = 3, vent = 400 } = {}) {
+  async function hentVarsler({ kommunenr, lonlat, skredtyper = [], hent = (u, o) => fetch(u, o), fremdrift, na = new Date(), forsok = 3, vent = 400, lager = IDB_LAGER } = {}) {
+    const nokkel = lager ? varselNokkel(kommunenr, lonlat, skredtyper) : null;
+    if (lager) {
+      let post = null;
+      try { post = await lager.hent(nokkel); } catch (e) {}
+      if (post && na.getTime() - post.t >= 0 && na.getTime() - post.t < LAGER_DOGN * 864e5) return post.v;
+    }
+    const ut = await hentVarslerFraNett({ kommunenr, lonlat, skredtyper, hent, fremdrift, na, forsok, vent });
+    if (lager && !Object.keys(ut.feil).length) { try { await lager.lagre(nokkel, { t: na.getTime(), v: ut }); } catch (e) {} }
+    return ut;
+  }
+
+  async function hentVarslerFraNett({ kommunenr, lonlat, skredtyper, hent, fremdrift, na, forsok, vent }) {
     const har = t => skredtyper.includes(t), valg = { forsok, vent };
     const ut = { feil: {} };
     const jobber = [];

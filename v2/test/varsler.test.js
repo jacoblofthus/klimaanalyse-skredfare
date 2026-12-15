@@ -194,3 +194,30 @@ test("Review 3: ett dårlig døgn 5. januar gir manglende døgn, ikke feil.jord"
   assert.ok(r.jord.manglende.includes("2020-01-05") && r.jord.manglende.length === 11);   // 2013–2023
   assert.ok(r.jord.perAar[2020]);
 });
+
+test("hentVarsler mellomlagrer resultat uten feil i 30 døgn (ruling 12b)", async () => {
+  const m = new Map(), lager = { hent: async k => m.get(k) || null, lagre: async (k, post) => { m.set(k, post); } };
+  const kall = [];
+  const a = await V.hentVarsler({ kommunenr: "1865", lonlat: OSLO, skredtyper: ["sno", "jord"], hent: stub({ kall }), na: NA, lager });
+  assert.equal(m.size, 1);
+  const [nokkel] = m.keys();
+  assert.equal(nokkel, `1865|${OSLO[0].toFixed(2)}|${OSLO[1].toFixed(2)}|jord,sno`);
+  const n = kall.length;
+  assert.ok(n > 0);
+  // samme kommune, punkt innenfor 0,01° og skredtyper i annen rekkefølge: ingen nye kall
+  const b = await V.hentVarsler({ kommunenr: "1865", lonlat: [OSLO[0] + 0.001, OSLO[1] - 0.001], skredtyper: ["jord", "sno"], hent: stub({ kall }), na: new Date(NA.getTime() + 29 * 864e5), lager });
+  assert.equal(kall.length, n);
+  assert.deepEqual(b, a);
+  // eldre enn 30 døgn: hentes på nytt
+  await V.hentVarsler({ kommunenr: "1865", lonlat: OSLO, skredtyper: ["sno", "jord"], hent: stub({ kall }), na: new Date(NA.getTime() + 31 * 864e5), lager });
+  assert.ok(kall.length > n);
+  // resultat med feil lagres ikke
+  const m0 = m.size;
+  const c = await V.hentVarsler({ kommunenr: "1865", lonlat: OSLO, skredtyper: ["jord"], hent: stub({ avvis: u => u.includes("api.met.no") }), na: NA, vent: 0, lager });
+  assert.ok(c.feil.met);
+  assert.equal(m.size, m0);
+  // lager som feiler stopper ikke hentingen
+  const odelagt = { hent: async () => { throw new Error("x"); }, lagre: async () => { throw new Error("x"); } };
+  const d = await V.hentVarsler({ kommunenr: "1865", lonlat: OSLO, skredtyper: ["jord"], hent: stub(), na: NA, lager: odelagt });
+  assert.deepEqual(d.feil, {});
+});

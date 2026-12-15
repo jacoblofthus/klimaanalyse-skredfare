@@ -115,3 +115,37 @@ test("lagre, hentProsjekt og listProsjekter", () => {
   assert.deepEqual(liste.map(x => x.navn).sort(), ["A", "B"]);
   assert.deepEqual(Object.keys(liste[0]).sort(), ["endret", "id", "navn"]);
 });
+
+test("prosjekt uten punkt kan lagres og gjenopprettes (ruling 12a)", () => {
+  const l = lager();
+  let p = T.nyttProsjekt({ navn: "Uten punkt" });
+  assert.equal(p.nord, null);
+  assert.equal(p.ost, null);
+  p = T.oppdater(p, "skredtyper", ["jord"]);
+  assert.equal(T.starttrinnFerdig(p, 1), false, "trinn 1 er ikke ferdig uten punkt");
+  const q = T.fraJson(T.tilJson(p));
+  assert.deepEqual(q, p);
+  T.lagre(p, l);
+  assert.deepEqual(T.hentProsjekt(p.id, l), p);
+  assert.equal(T.starttrinnFerdig(T.hentProsjekt(p.id, l), 1), false);
+  const r = JSON.parse(T.tilJson(p)); delete r.nord; delete r.ost;
+  const s = T.fraJson(JSON.stringify(r));
+  assert.equal(s.nord, null, "manglende nord leses som null");
+  assert.equal(s.ost, null);
+  const u = JSON.parse(T.tilJson(p)); u.nord = "6870000";
+  assert.throws(() => T.fraJson(JSON.stringify(u)), { message: "Filen er ikke en prosjektfil fra Klimaanalyse skredfare versjon 2." });
+});
+
+test("starttrinn 3 for jord krever areal og varighet i feltet", () => {
+  let p = T.nyttProsjekt(GYLDIG);
+  p = T.oppdater(p, "skredtyper", ["jord"]);
+  p = T.oppdater(p, "losne.hFra", 400);
+  p = T.oppdater(p, "losne.hTil", 600);
+  p = T.oppdater(p, "losne.celler", [{ i: 1, j: 2 }]);
+  const felt = { arealKm2: null, helningGrader: null, varighet: null, begrunnelse: "" };
+  assert.equal(T.starttrinnFerdig(T.oppdater(p, "losne.felt", felt), 3), false, "tomt felt");
+  assert.equal(T.starttrinnFerdig(T.oppdater(p, "losne.felt", { ...felt, arealKm2: 0.4 }), 3), false, "uten varighet");
+  assert.equal(T.starttrinnFerdig(T.oppdater(p, "losne.felt", { ...felt, varighet: "6-24t" }), 3), false, "uten areal");
+  assert.equal(T.starttrinnFerdig(T.oppdater(p, "losne.felt", { ...felt, arealKm2: 0.4, varighet: "uke" }), 3), false, "ukjent varighet");
+  assert.equal(T.starttrinnFerdig(T.oppdater(p, "losne.felt", { ...felt, arealKm2: 0.4, varighet: "1-3d" }), 3), true);
+});

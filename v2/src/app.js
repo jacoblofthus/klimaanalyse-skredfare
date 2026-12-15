@@ -1,8 +1,8 @@
-/* Grensesnittet: prosjektmeny, starttrinn 1 (prosjekt, punkt, skredtyper) og 2 (sikkerhetskrav),
-   og datahenting i bakgrunnen med fremdrift. Kart og landsraster som i versjon 1. */
+/* Grensesnittet: prosjektmeny, starttrinn 1 (prosjekt, punkt, skredtyper), 2 (sikkerhetskrav) og 3 (løsneområde),
+   og datahenting i bakgrunnen med fremdrift. Kart, landsraster og spennlinje som i versjon 1. */
 (function (root) {
   "use strict";
-  const T = root.AVKTilstand, Met = root.AVKDataMet, V = root.AVKVarsler, K = root.AVKlima;
+  const T = root.AVKTilstand, Met = root.AVKDataMet, V = root.AVKVarsler, K = root.AVKlima, Tem = root.AVKTemaer;
   const SKREDTYPER = ["sno", "sorpe", "jord", "stein"];
   const AKTIV = "avk2-aktiv";
   const MELD_LAGRE = "Kunne ikke lagre prosjektet i nettleseren. Lagre det som fil.";
@@ -56,7 +56,8 @@
   const kommuner = () => kommunerP || (kommunerP = V.lastKommuner().catch(e => { kommunerP = null; throw e; }));
 
   // ---------- tilstand
-  const S = { p: null, aapnet: 1, henting: null, lagretOk: true, starter: false, iListe: null, kart: null, merke: null, celle: null };
+  const S = { p: null, aapnet: 1, henting: null, lagretOk: true, starter: false, iListe: null, kart: null, merke: null, celle: null,
+    R: null, kart3: null, lag3: null, sig3: "", rpar: "", spennVist: false };
   const nokkel = p => `${p.nord}|${p.ost}|${SKREDTYPER.filter(t => p.skredtyper.includes(t)).join(",")}`;
 
   function melding(tekst, feil = false) {
@@ -65,7 +66,6 @@
   }
 
   function lagreNa() {
-    if (!tall(S.p.nord) || !tall(S.p.ost)) return;          // prosjektfilen krever punkt; lagres når punktet er satt
     try {
       T.lagre(S.p);
       localStorage.setItem(AKTIV, S.p.id);
@@ -95,6 +95,15 @@
     document.querySelectorAll("input[name=skredtype]").forEach(e => { e.checked = p.skredtyper.includes(e.value); });
     $("krav").value = p.krav ? `${p.krav.kilde}|${p.krav.klasse}` : "";
     $("punkt-melding").textContent = "";
+    const l = p.losne, f = l.felt || {};
+    $("h-fra").value = tall(l.hFra) ? l.hFra : "";
+    $("h-til").value = tall(l.hTil) ? l.hTil : "";
+    document.querySelectorAll("input[name=spenn]").forEach(e => { e.checked = e.value === l.forventningSpenn; });
+    $("celle-begrunnelse").value = l.begrunnelse || "";
+    $("felt-areal").value = tall(f.arealKm2) ? String(f.arealKm2).replace(".", ",") : "";
+    $("felt-helning").value = tall(f.helningGrader) ? String(f.helningGrader).replace(".", ",") : "";
+    document.querySelectorAll("input[name=varighet]").forEach(e => { e.checked = e.value === f.varighet; });
+    $("felt-begrunnelse").value = f.begrunnelse || "";
   }
 
   function vis() {
@@ -111,6 +120,7 @@
       : "Klimadata og varsler for de valgte skredtypene hentes i bakgrunnen når du går videre.";
     $("trinn-2").hidden = S.aapnet < 2;
     $("trinn-3").hidden = S.aapnet < 3;
+    if (!$("trinn-3").hidden && !S.kart3) lagKart3();
     $("krav-t").textContent = p.krav ? `Scenarioets returperiode: T = ${fmt(p.krav.T)} år (${p.krav.kilde} ${p.krav.klasse}).` : "Velg krav for å se returperioden T.";
     $("ferdig-2").disabled = !f2;
     document.querySelectorAll("#trinnliste li").forEach(li => {
@@ -118,12 +128,11 @@
       li.classList.toggle("ferdig", S.aapnet > n && T.starttrinnFerdig(p, n));
       li.classList.toggle("aktiv", S.aapnet === n);
     });
-    $("pm-lagre-fil").disabled = !tall(p.nord) || !tall(p.ost);
-    $("pm-lagre-fil").title = $("pm-lagre-fil").disabled ? "Velg et punkt før prosjektet lagres som fil." : "";
     $("prosjekttittel").textContent = p.navn ? `Prosjekt: ${p.navn}` : "Klimagrunnlag for skredfarevurdering";
     const nk = $("norgeskart");
     if (punkt) { nk.href = `https://norgeskart.no/#!?project=norgeskart&layers=1002&zoom=12&lat=${p.nord}&lon=${p.ost}&markerLat=${p.nord}&markerLon=${p.ost}`; nk.textContent = "Vis punktet i Norgeskart"; }
     else { nk.href = "https://norgeskart.no/"; nk.textContent = "Finn koordinater i Norgeskart"; }
+    visTrinn3();
   }
 
   function visListe() {
@@ -140,19 +149,23 @@
 
   // ---------- kart (Kartverket WMS i EPSG:25833, som den frittstående versjon 1)
   const KART = { x0: -80000, yt: 7960000, r0: 2000, w: 1200000, h: 1520000 };
-  function lagKart() {
+  function lagLeaflet(id) {
     const L = root.L;
-    if (!L) return;
     const crs = L.extend({}, L.CRS.Simple, {
       code: "EPSG:25833",
       transformation: new L.Transformation(1 / KART.r0, -KART.x0 / KART.r0, -1 / KART.r0, KART.yt / KART.r0) });
     const grense = L.latLngBounds([KART.yt - KART.h, KART.x0], [KART.yt, KART.x0 + KART.w]);
-    const kart = S.kart = L.map("kart", { crs, minZoom: 0, maxZoom: 12, maxBounds: grense.pad(0.05), zoomSnap: 1 });
+    const kart = L.map(id, { crs, minZoom: 0, maxZoom: 12, maxBounds: grense.pad(0.05), zoomSnap: 1 });
     L.tileLayer.wms("https://wms.geonorge.no/skwms1/wms.topo", { layers: "topo", format: "image/png", version: "1.3.0", tileSize: 512, maxZoom: 12,
       bounds: grense, attribution: "© Kartverket" }).addTo(kart);
     kart.attributionControl.setPrefix(false);
     L.control.scale({ metric: true, imperial: false }).addTo(kart);
     kart.fitBounds(grense);
+    return kart;
+  }
+  function lagKart() {
+    if (!root.L) return;
+    const kart = S.kart = lagLeaflet("kart");
     kart.on("click", e => settPunkt(Math.round(e.latlng.lat), Math.round(e.latlng.lng), false));
     kart.on("mousemove", e => { $("musepos").textContent = `N ${Math.round(e.latlng.lat)}  Ø ${Math.round(e.latlng.lng)}`; });
     kart.on("mouseout", () => { $("musepos").textContent = ""; });
@@ -171,7 +184,15 @@
   function settPunkt(n, o, sentrer) {
     $("nord").value = n; $("ost").value = o;
     $("punkt-melding").textContent = "";
-    endre({ nord: n, ost: o });
+    const p = S.p, nyCelle = !tall(p.nord) || !tall(p.ost) || celleAv(p.nord, p.ost).join() !== celleAv(n, o).join();
+    const e = { nord: n, ost: o };
+    if (nyCelle && (p.losne.celler.length || p.losne.forventningSpenn)) {
+      // cellevalg og forventning om spennet gjelder cellene rundt det forrige punktet
+      Object.assign(e, { "losne.celler": [], "losne.forventningSpenn": null });
+      S.spennVist = false;
+      document.querySelectorAll("input[name=spenn]").forEach(x => { x.checked = false; });
+    }
+    endre(e);
     visPunktIKart(sentrer);
   }
   function lesPunktfelt() {
@@ -299,11 +320,301 @@
     $("trinn-3").scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
+  // ---------- starttrinn 3: løsneområde
+  // Forventning om spennet først, så spenntabell og raster, så cellevalg i kartet. Celler lagres som {i, j} = (ci, cj).
+  const VINDU = 3;                                                  // 7 × 7 km rundt punktets celle, som MET-hentingen
+  const celleAv = (nord, ost) => [Math.ceil(ost / 1000) - 1, Math.ceil(nord / 1000) - 1];
+  const yT = T => -Math.log(-Math.log(1 - 1 / T));
+  // cellens Gumbel-verdi for vilkårlig T fra lagrede 100- og 1000-årsverdier (eksakt for Gumbel), fra versjon 1
+  const celleT = (s, T) => { if (!s || !(s.T1000 > s.T100)) return s ? s.T100 : NaN; const b = (s.T1000 - s.T100) / (yT(1000) - yT(100)); return s.T100 + b * (yT(T) - yT(100)); };
+  const SKALA = ["#f7fbff", "#deebf7", "#c6dbef", "#9ecae1", "#6baed6", "#4292c6", "#2171b5", "#08519c", "#08306b"];
+  const fargeAv = t => { const k = Math.max(0, Math.min(1, t)) * (SKALA.length - 1), i = Math.floor(k), f = k - i;
+    if (i >= SKALA.length - 1) return SKALA[SKALA.length - 1];
+    const a = SKALA[i], b = SKALA[i + 1], h = (c, o) => parseInt(c.slice(o, o + 2), 16);
+    return "#" + [1, 3, 5].map(o => Math.round(h(a, o) + f * (h(b, o) - h(a, o))).toString(16).padStart(2, "0")).join(""); };
+  const VALGT_FARGE = "#e69500";
+  const FORV_TEKST = { hoyt: "høyt i spennet", midt: "midt i spennet", lavt: "lavt i spennet" };
+  const RPAR = {
+    hn3: { navn: "3-døgns nysnø (nysnødybde)", enhet: "cm", d: 1 },
+    rr3: { navn: "3-døgns nedbør", enhet: "mm", d: 1 },
+    doegnnedbor: { navn: "Døgnnedbør", enhet: "mm", d: 1 },
+    alt: { navn: "Terrenghøyde", enhet: "moh.", d: 0 },
+  };
+  // NVE ekstern rapport 11/2021, kap. 7, tabell 4: typiske varigheter av kritiske nedbørhendelser og tidspunkt for skredhendelsene
+  const NVE11_TABELL4 = [
+    ["Agderkysten", "6–24 timer", "Alle"], ["Indre Agder", "6–24 timer", "Sommer–høst"],
+    ["Kyst og sentralområder Østlandet", "1–6 timer", "Vår–sommer"], ["Indre Østlandet", "3–24 timer", "Vår"],
+    ["Jotunheimen", "Få hendelser", "Vår–sommer"], ["Vestlandet", "6–24 timer", "Sommer–høst–vinter"],
+    ["Trøndelagskysten", "6–24 timer", "Alle"], ["Indre Trøndelag", "6–24 timer", "Alle"],
+    ["Nordland, Ofoten, Lofoten", "6–24 timer", "Vinter–vår–sommer"], ["Troms", "3–24 timer", "Vår–sommer"],
+    ["Vest-Finnmark", "6–24 timer", "Vår–sommer"], ["Finnmarksvidda og Øst-Finnmark", "Ikke angitt (NA)", "Vår"],
+  ];
+  const lesDesimal = v => { const t = String(v).trim().replace(/\s/g, "").replace(",", "."); if (!t) return null; const x = Number(t); return isFinite(x) ? x : null; };
+  const tegnFortegn = n => n > 0 ? `+${n}` : n < 0 ? `−${-n}` : "0";
+  const posTekst = (di, dj) => `Ø ${tegnFortegn(di)} km, N ${tegnFortegn(dj)} km`;
+  const kravT = p => p.krav && tall(p.krav.T) ? p.krav.T : 100;
+
+  // Årsmaksimum per kalenderår; år med mer enn 2 % manglende døgn utelates.
+  function aarsmaksKalender(v, t0) {
+    const ut = [];
+    let y = new Date(t0).getUTCFullYear(), i = 0;
+    while (i < v.length) {
+      const n = (y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0)) ? 366 : 365, slutt = Math.min(v.length, i + n);
+      let maks = -Infinity, nan = 0;
+      for (let k = i; k < slutt; k++) { const x = v[k]; if (isNaN(x)) nan++; else if (x > maks) maks = x; }
+      if (slutt - i === n && nan <= 0.02 * n && maks > -Infinity) ut.push({ aar: y, verdi: maks });
+      i = slutt; y++;
+    }
+    return ut;
+  }
+  // Døgnnedbør for returperiode T i hver hentet MET-celle (Gumbel på årsmaksima). Mellomlagres per MET-resultat og T.
+  const DOEGN = new WeakMap();
+  function doegnnedborT(met, T) {
+    let m = DOEGN.get(met);
+    if (!m) DOEGN.set(met, m = new Map());
+    if (m.has(T)) return m.get(T);
+    const verdier = new Map(); let periode = null;
+    for (const c of met.celler) {
+      const am = aarsmaksKalender(c.serier.rr, met.t0), G = K._gumbel(am.map(a => a.verdi));
+      if (G) verdier.set(`${c.di},${c.dj}`, G.mu + G.beta * yT(T));
+      if (am.length && !periode) periode = [am[0].aar, am[am.length - 1].aar];
+    }
+    const r = { verdier, periode };
+    m.set(T, r);
+    return r;
+  }
+  function metKlar() {
+    const H = S.henting, p = S.p;
+    return H && H.metFerdig && !H.metFeil && H.met && H.nord === p.nord && H.ost === p.ost ? H.met : null;
+  }
+  // Rastervalg ut fra skredtyper: nysnø for snøskred, nedbør for sørpe, jord og stein, døgnnedbør når temaet er aktivt.
+  function rasterValg(p) {
+    const har = t => p.skredtyper.includes(t), v = [];
+    if (har("sno")) v.push("hn3");
+    if (har("sorpe") || har("jord") || har("stein") || !v.length) v.push("rr3");
+    if (Tem && T.aktiveTemaer(p, Tem.REGISTER).includes("doegnnedbor")) v.push("doegnnedbor");
+    v.push("alt");
+    return v;
+  }
+
+  // Cellene i vinduet med verdi for valgt parameter og T: [{di, dj, i, j, alt, v}]
+  function vinduCeller(par, Tn) {
+    const p = S.p, R = S.R;
+    if (!R || !gyldigPunkt(p.nord, p.ost)) return [];
+    const [ci, cj] = celleAv(p.nord, p.ost), met = par === "doegnnedbor" ? metKlar() : null;
+    const dn = met ? doegnnedborT(met, Tn) : null, ut = [];
+    for (let dj = VINDU; dj >= -VINDU; dj--) for (let di = -VINDU; di <= VINDU; di++) {
+      const c = rasterCelle(R, ci + di, cj + dj);
+      if (!c) continue;
+      const v = par === "alt" ? c.alt : par === "doegnnedbor" ? (dn && dn.verdier.has(`${di},${dj}`) ? dn.verdier.get(`${di},${dj}`) : NaN) : celleT(c[par], Tn);
+      ut.push({ di, dj, i: ci + di, j: cj + dj, alt: c.alt, v });
+    }
+    return ut;
+  }
+  const valgteIVindu = celler => {
+    const sett = new Set(S.p.losne.celler.map(c => `${c.i},${c.j}`));
+    return celler.filter(c => sett.has(`${c.i},${c.j}`));
+  };
+
+  function lagKart3() {
+    if (!root.L) return;
+    const kart = S.kart3 = lagLeaflet("kart-3");
+    kart.on("click", e => klikkCelle(e.latlng));
+    kart.on("mousemove", e => visMusCelle(e.latlng));
+    kart.on("mouseout", () => { $("musepos-3").textContent = ""; });
+  }
+  function cellePaa(latlng) {
+    const p = S.p;
+    if (!gyldigPunkt(p.nord, p.ost)) return null;
+    const [ci, cj] = celleAv(p.nord, p.ost), i = Math.ceil(latlng.lng / 1000) - 1, j = Math.ceil(latlng.lat / 1000) - 1;
+    return { i, j, di: i - ci, dj: j - cj };
+  }
+  function kart3Melding(t) { $("kart3-melding").textContent = t || ""; $("kart3-melding").hidden = !t; }
+  function klikkCelle(latlng) {
+    const c = cellePaa(latlng);
+    if (!c) return;
+    if (!S.spennVist) { kart3Melding("Svar på spørsmålet om spennet og trykk «Vis spennet» før du velger celler."); return; }
+    if (Math.abs(c.di) > VINDU || Math.abs(c.dj) > VINDU) { kart3Melding(`Celler kan velges innenfor ${2 * VINDU + 1} × ${2 * VINDU + 1} km rundt punktets celle, der klimadata hentes.`); return; }
+    if (!S.R || !rasterCelle(S.R, c.i, c.j)) { kart3Melding("Cellen har ikke data (sjø eller utenfor Norge)."); return; }
+    kart3Melding("");
+    const liste = S.p.losne.celler, k = liste.findIndex(x => x.i === c.i && x.j === c.j);
+    endre({ "losne.celler": k >= 0 ? liste.filter((_, n) => n !== k) : [...liste, { i: c.i, j: c.j }] });
+  }
+  function visMusCelle(latlng) {
+    const c = cellePaa(latlng);
+    if (!c || Math.abs(c.di) > VINDU || Math.abs(c.dj) > VINDU) { $("musepos-3").textContent = ""; return; }
+    const par = S.rpar, Tn = kravT(S.p), x = vinduCeller(par, Tn).find(z => z.di === c.di && z.dj === c.dj), P = RPAR[par];
+    if (!x) { $("musepos-3").textContent = `Celle ${posTekst(c.di, c.dj)}: ingen data`; return; }
+    const verdi = S.spennVist && par !== "alt" && tall(x.v) ? `: ${fmt(x.v, P.d)} ${P.enhet}` : "";
+    $("musepos-3").textContent = `Celle ${posTekst(c.di, c.dj)}${verdi}, ${fmt(x.alt)} moh.`;
+  }
+
+  function tegnKart3(par, Tn, celler) {
+    const L = root.L, kart = S.kart3, p = S.p;
+    if (!kart) return;
+    const vlg = valgteIVindu(celler), sig = [p.nord, p.ost, par, Tn, S.spennVist, vlg.map(c => c.i + "," + c.j).join(";"), celler.length, celler.filter(c => tall(c.v)).length].join("|");
+    if (sig === S.sig3) return;
+    const nyttPunkt = S.sig3.split("|").slice(0, 2).join("|") !== `${p.nord}|${p.ost}`;
+    S.sig3 = sig;
+    if (S.lag3) { S.lag3.remove(); S.lag3 = null; }
+    if (!gyldigPunkt(p.nord, p.ost)) return;
+    const [ci, cj] = celleAv(p.nord, p.ost), rute = (i, j, o) => L.rectangle([[j * 1000, i * 1000], [j * 1000 + 1000, i * 1000 + 1000]], Object.assign({ interactive: false }, o));
+    const vis = S.spennVist, med = celler.filter(c => tall(c.v)), lo = Math.min(...med.map(c => c.v)), hi = Math.max(...med.map(c => c.v));
+    const lag = [];
+    for (const c of celler) {
+      const farge = vis && tall(c.v) ? fargeAv((c.v - lo) / (hi - lo || 1)) : null;
+      lag.push(rute(c.i, c.j, { color: "#5a6873", weight: 0.5, opacity: 0.6, fill: !!farge, fillColor: farge || "#fff", fillOpacity: 0.7 }));
+    }
+    lag.push(rute(ci, cj, { color: "#c0392b", weight: 2, fill: false }));
+    for (const c of vlg) lag.push(rute(c.i, c.j, { color: VALGT_FARGE, weight: 4, fill: false }));
+    S.lag3 = L.layerGroup(lag).addTo(kart);
+    const P = RPAR[par], leg = $("legende-3");
+    leg.hidden = !(vis && med.length);
+    leg.innerHTML = leg.hidden ? "" : `<span>${fmt(lo, P.d)}</span><span class="skala" style="background:linear-gradient(90deg,${SKALA.join(",")})"></span><span>${fmt(hi, P.d)} ${P.enhet}</span>`;
+    if (nyttPunkt) {
+      kart.invalidateSize();
+      kart.fitBounds([[(cj - VINDU) * 1000, (ci - VINDU) * 1000], [(cj + VINDU + 1) * 1000, (ci + VINDU + 1) * 1000]], { padding: [16, 16] });
+    }
+  }
+
+  // Spenntabell for 3 × 3, 5 × 5 og 7 × 7 km, spennlinje for 7 × 7 km og faktasetninger. Bare tall og metode.
+  function spennHtml(par, Tn, celler) {
+    const P = RPAR[par], d = P.d, med = celler.filter(c => tall(c.v)), p = S.p, vlg = valgteIVindu(med);
+    const tittel = par === "alt" ? `${P.navn} (${P.enhet})` : `${P.navn}, T = ${fmt(Tn)} år (${P.enhet})`;
+    if (med.length < 2) return `<h3>${tittel}</h3><p>${par === "doegnnedbor" ? "Verdiene kommer når klimadata er hentet." : "Ingen celler med data rundt punktet."}</p>`;
+    const rader = [1, 2, VINDU].map(k => {
+      const u = med.filter(c => Math.abs(c.di) <= k && Math.abs(c.dj) <= k), xs = u.map(c => c.v), h = u.map(c => c.alt);
+      const snitt = xs.reduce((a, b) => a + b, 0) / xs.length, v = vlg.filter(c => Math.abs(c.di) <= k && Math.abs(c.dj) <= k);
+      return `<tr data-vindu="${2 * k + 1}"><td>${2 * k + 1} × ${2 * k + 1} km</td><td>${u.length}</td><td>${fmt(snitt, d)}</td><td>${fmt(Math.min(...xs), d)}</td><td>${fmt(Math.max(...xs), d)}</td>`
+        + (par === "alt" ? "" : `<td>${fmt(Math.min(...h))}–${fmt(Math.max(...h))}</td>`)
+        + `<td class="v">${v.length ? v.map(c => `<span class="vv">${fmt(c.v, d)}</span>`).join(", ") : "–"}</td></tr>`;
+    }).join("");
+    const kol = `<th>Utsnitt rundt punktets celle</th><th>Celler</th><th>Snitt</th><th>Min</th><th>Maks</th>${par === "alt" ? "" : "<th>Høyde (moh.)</th>"}<th class="v">Valgte celler</th>`;
+    // spennlinje (7 × 7 km)
+    const xs = med.map(c => c.v).sort((a, b) => a - b), lo = xs[0], hi = xs[xs.length - 1], pad = (hi - lo) * 0.04 || 1, a = lo - pad, b = hi + pad;
+    const pc = x => `${(100 * (x - a) / (b - a)).toFixed(2)}%`, snitt = xs.reduce((s, x) => s + x, 0) / xs.length;
+    const pkt = med.find(c => c.di === 0 && c.dj === 0), N = 2 * VINDU + 1;
+    const linje = `<div class="spenn" role="img" aria-label="Celler i ${N} × ${N} km fra ${fmt(lo, d)} til ${fmt(hi, d)} ${P.enhet}, snitt ${fmt(snitt, d)}${pkt ? `, punktets celle ${fmt(pkt.v, d)}` : ""}">
+      <div class="spor"></div><div class="mrk" style="left:${pc(snitt)}" title="Snitt ${fmt(snitt, d)}"></div>
+      ${vlg.map(c => `<div class="vlg" style="left:${pc(c.v)}" title="Valgt celle ${fmt(c.v, d)}"></div>`).join("")}
+      ${pkt ? `<div class="pkt" style="left:${pc(pkt.v)}" title="Punktets celle ${fmt(pkt.v, d)}"></div>` : ""}
+      <span class="tk v" style="left:0">${fmt(lo, d)}</span><span class="tk" style="left:${pc(snitt)}">snitt ${fmt(snitt, d)}</span><span class="tk h" style="left:100%">${fmt(hi, d)} ${P.enhet}</span></div>
+      <div class="spennforkl"><span><i style="width:12px;height:12px;border-radius:50%;background:var(--rod)"></i>punktets celle</span><span><i style="width:10px;height:14px;border:3px solid ${VALGT_FARGE};border-radius:2px"></i>valgte celler</span><span><i style="width:2px;height:12px;background:var(--ink)"></i>snitt</span><span><i style="width:16px;height:8px;border-radius:2px;background:light-dark(#cddde9,#23384a)"></i>alle celler i ${N} × ${N} km</span></div>`;
+    const fakta = [];
+    if (pkt) {
+      const lavere = med.filter(c => c !== pkt && c.v < pkt.v).length;
+      fakta.push(`Punktets celle: ${fmt(pkt.v, d)} ${P.enhet}${par === "alt" ? "" : ` i ${fmt(pkt.alt)} moh.`} Verdien er høyere enn i ${lavere} av ${med.length - 1} andre celler i ${N} × ${N} km.`);
+    }
+    if (p.losne.forventningSpenn) fakta.push(`Du svarte: ${FORV_TEKST[p.losne.forventningSpenn]}.`);
+    for (const c of vlg) fakta.push(`Valgt celle ${posTekst(c.di, c.dj)}: ${fmt(c.v, d)} ${P.enhet}${par === "alt" ? "" : `, ${fmt(c.alt)} moh.`}`);
+    if (vlg.length > 1) fakta.push(`Snitt av de ${vlg.length} valgte cellene: ${fmt(vlg.reduce((s, c) => s + c.v, 0) / vlg.length, d)} ${P.enhet}.`);
+    const I = S.R && S.R.indeks, vn = y => `${y - 1}/${String(y).slice(2)}`;
+    let metode;
+    if (par === "alt") metode = "Terrenghøyden er cellens høyde i landsrasteret (seNorge, 1 × 1 km).";
+    else if (par === "doegnnedbor") {
+      const dn = doegnnedborT(metKlar(), Tn), per = dn.periode ? `${dn.periode[0]}–${dn.periode[1]}` : "–";
+      metode = `Verdiene er Gumbel-verdier for T = ${fmt(Tn)} år per celle, tilpasset årsmaksimum av døgnnedbør (rr) per kalenderår ${per} i seNorge_2018 (MET, hentet fra thredds.met.no).`;
+    } else metode = `Verdiene er Gumbel-verdier for T = ${fmt(Tn)} år per celle, fra årsmaksimum per vinterår (september–august)${I && I.aar ? ` ${vn(I.aar[0])}–${vn(I.aar[1])}` : ""} i seNorge-data (landsraster forhåndsberegnet i versjon 1). T-verdien er regnet fra 100- og 1000-årsverdien i rasteret med Gumbel-fordelingen.`;
+    if (!p.krav) metode += " Sikkerhetskrav er ikke valgt, og tabellen viser T = 100 år.";
+    return `<h3>${tittel}</h3><div class="tabbox"><table><thead><tr>${kol}</tr></thead><tbody>${rader}</tbody></table></div>${linje}
+      ${fakta.map(t => `<p>${t}</p>`).join("")}<p class="liten">${metode} Utsnittene er sentrert i punktets celle.</p>`;
+  }
+
+  function varighetHtml() {
+    const k = Tem && Tem.KILDE && Tem.KILDE.nve11;
+    return `<p>Typiske varigheter av kritiske nedbørhendelser og tidspunkt for skredhendelsene per region (NVE ekstern rapport 11/2021, tabell 4 i kap. 7):</p>
+      <table><thead><tr><th>Region</th><th>Typisk kritisk varighet (NVE 11/2021)</th><th>Årstid</th></tr></thead><tbody>
+      ${NVE11_TABELL4.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join("")}</tbody></table>
+      <p>De fleste skredhendelsene i rapporten er knyttet til kritiske varigheter på 6 og 24 timer, og i mange tilfeller er korttidsnedbør på 3 timer avgjørende (NVE ekstern rapport 11/2021, kap. 7).</p>
+      <p>For flomskred har størrelsen og helningen på nedbørfeltet stor betydning for kritisk varighet av nedbøren: store og slake felt har lengre responstid og krever lengre nedbørhendelser for å gi flomskred enn små og bratte felt (NVE ekstern rapport 11/2021, kap. 7).</p>
+      <p>Kilde: <a href="${k ? k.url : "https://publikasjoner.nve.no/eksternrapport/2021/eksternrapport2021_11.pdf"}" target="_blank" rel="noopener">${k ? k.tekst : "NVE ekstern rapport 11/2021"}</a></p>`;
+  }
+
+  function visTrinn3() {
+    const p = S.p, l = p.losne;
+    if ($("trinn-3").hidden) return;
+    const Tn = kravT(p), jord = p.skredtyper.includes("jord");
+    // rastervalg
+    const valg = rasterValg(p), met = !!metKlar();
+    if (!valg.includes(S.rpar)) S.rpar = valg[0];
+    const sel = $("raster-param"), oppsett = valg.map(v => `${v}:${v === "doegnnedbor" ? met : ""}`).join(",") + `|${Tn}`;
+    if (sel.dataset.oppsett !== oppsett) {
+      sel.dataset.oppsett = oppsett;
+      sel.innerHTML = valg.map(v => {
+        const P = RPAR[v];
+        if (v === "alt") return `<option value="alt">${P.navn} (moh.)</option>`;
+        if (v === "doegnnedbor") return `<option value="doegnnedbor"${met ? "" : " disabled"}>Døgnnedbør ${fmt(Tn)} år (mm)${met ? "" : " – kommer når klimadata er hentet"}</option>`;
+        return `<option value="${v}">${P.navn}, ${fmt(Tn)} år (${P.enhet})</option>`;
+      }).join("");
+      if (S.rpar === "doegnnedbor" && !met) S.rpar = valg[0];
+    }
+    sel.value = S.rpar;
+    sel.disabled = !S.spennVist;
+    // forventning og spenn
+    document.querySelectorAll("input[name=spenn]").forEach(e => { e.disabled = S.spennVist; });
+    $("vis-spenn").disabled = !l.forventningSpenn || S.spennVist;
+    $("vis-spenn-hjelp").textContent = S.spennVist ? "Spennet vises under kartet. Klikk på celler i kartet for å velge dem." : l.forventningSpenn ? "Trykk for å se spennet og fargene i kartet." : "Svar på spørsmålet før spennet vises.";
+    $("kart3-hjelp").textContent = S.spennVist
+      ? `Klikk på en celle for å velge eller fjerne den. Valgte celler har tykk oransje kant. Den røde ruten er punktets celle. Utsnitt ${2 * VINDU + 1} × ${2 * VINDU + 1} km.`
+      : `Den røde ruten er punktets celle. Rutenettet viser ${2 * VINDU + 1} × ${2 * VINDU + 1} km rundt den. Verdier og cellevalg kommer når spennet er vist.`;
+    const celler = vinduCeller(S.rpar, Tn), vlg = valgteIVindu(celler);
+    tegnKart3(S.rpar, Tn, celler);
+    $("spenn-tabell").hidden = !S.spennVist;
+    if (S.spennVist) $("spenn-tabell").innerHTML = spennHtml(S.rpar, Tn, celler);
+    $("valgte-celler").textContent = !l.celler.length ? (S.spennVist ? "Ingen celler valgt. Klikk i kartet." : "Ingen celler valgt.")
+      : `${l.celler.length} ${l.celler.length === 1 ? "celle" : "celler"} valgt` + (vlg.length ? `, ${fmt(Math.min(...vlg.map(c => c.alt)))}–${fmt(Math.max(...vlg.map(c => c.alt)))} moh.` : ".");
+    // høyder
+    const hFeil = tall(l.hFra) && tall(l.hTil) && l.hFra > l.hTil;
+    $("h-melding").textContent = hFeil ? "Fra-høyden er høyere enn til-høyden." : "";
+    // nedbørfelt (jord)
+    $("felt-blokk").hidden = !jord;
+    if (jord && !$("varighet-fakta").innerHTML) $("varighet-fakta").innerHTML = varighetHtml();
+    // ferdig
+    const ferdig = T.starttrinnFerdig(p, 3) && !hFeil, f = l.felt || {};
+    $("ferdig-3").disabled = !ferdig;
+    const mangler = [];
+    if (!tall(l.hFra) || !tall(l.hTil)) mangler.push("høyde fra og til");
+    if (!l.celler.length) mangler.push("minst én celle");
+    if (jord && !(tall(f.arealKm2) && f.arealKm2 > 0)) mangler.push("areal for nedbørfeltet");
+    if (jord && !T.VARIGHETER.includes(f.varighet)) mangler.push("varighet");
+    const h = $("ferdig-3-hjelp");
+    h.className = "liten" + (S.aapnet > 3 && ferdig ? " ok" : "");
+    h.textContent = S.aapnet > 3 && ferdig ? "Starttrinn 3 er ferdig. De valgte cellene brukes i temakortene."
+      : mangler.length ? `Mangler: ${mangler.join(", ")}.` : hFeil ? "Rett høydene." : "";
+  }
+
+  function endreFelt(nokkel, verdi) {
+    const f = Object.assign({ arealKm2: null, helningGrader: null, varighet: null, begrunnelse: "" }, S.p.losne.felt || {});
+    f[nokkel] = verdi;
+    endre({ "losne.felt": f });
+  }
+  function initTrinn3() {
+    const tallInn = id => $(id).value === "" ? null : Math.round(+$(id).value);
+    $("h-fra").addEventListener("input", () => endre({ "losne.hFra": tallInn("h-fra") }));
+    $("h-til").addEventListener("input", () => endre({ "losne.hTil": tallInn("h-til") }));
+    document.querySelectorAll("input[name=spenn]").forEach(e => e.addEventListener("change", () => endre({ "losne.forventningSpenn": e.value })));
+    $("vis-spenn").addEventListener("click", () => { if (!S.p.losne.forventningSpenn) return; S.spennVist = true; kart3Melding(""); vis(); });
+    $("raster-param").addEventListener("change", e => { S.rpar = e.target.value; vis(); });
+    $("celle-begrunnelse").addEventListener("input", e => endre({ "losne.begrunnelse": e.target.value }));
+    $("felt-areal").addEventListener("input", e => endreFelt("arealKm2", lesDesimal(e.target.value)));
+    $("felt-helning").addEventListener("input", e => endreFelt("helningGrader", lesDesimal(e.target.value)));
+    document.querySelectorAll("input[name=varighet]").forEach(e => e.addEventListener("change", () => endreFelt("varighet", e.value)));
+    $("felt-begrunnelse").addEventListener("input", e => endreFelt("begrunnelse", e.target.value));
+    $("ferdig-3").addEventListener("click", () => {
+      if (!T.starttrinnFerdig(S.p, 3)) return;
+      S.aapnet = Math.max(S.aapnet, 4);
+      vis();
+    });
+    document.addEventListener("avk2-data", () => vis());
+  }
+
   // ---------- prosjekt: åpne, nytt, fil
   function aapne(p) {
     S.p = p;
     S.henting = null; visHenting();
-    S.aapnet = T.starttrinnFerdig(p, 1) && T.starttrinnFerdig(p, 2) ? 3 : 1;
+    S.aapnet = T.starttrinnFerdig(p, 1) && T.starttrinnFerdig(p, 2) ? (T.starttrinnFerdig(p, 3) ? 4 : 3) : 1;
+    S.spennVist = !!p.losne.forventningSpenn && p.losne.celler.length > 0;   // celler velges først etter at spennet er vist
+    S.sig3 = "";
     fyllSkjema(); vis(); visPunktIKart(true); visListe();
     if (S.aapnet >= 2) startHentingHvisLand();
   }
@@ -381,15 +692,16 @@
     $("pm-lagre-fil").addEventListener("click", lagreFil);
     $("pm-apne-fil").addEventListener("click", () => $("pm-fil").click());
     $("pm-fil").addEventListener("change", e => { const f = e.target.files[0]; e.target.value = ""; if (f) aapneFil(f); });
+    initTrinn3();
 
     let p = null;
     try { const id = localStorage.getItem(AKTIV); if (id) p = T.hentProsjekt(id); } catch (e) {}
     aapne(p || T.nyttProsjekt({}));
-    lastRaster();                                    // pakkes ut i bakgrunnen; trengs ved «Gå videre»
+    lastRaster().then(R => { S.R = R; vis(); });    // pakkes ut i bakgrunnen; trengs ved «Gå videre» og i trinn 3
   }
 
   const api = { init, lastRaster, rasterCelle, harLanddata,
-    prosjekt: () => S.p, henting: () => S.henting, kart: () => S.kart };
+    prosjekt: () => S.p, henting: () => S.henting, kart: () => S.kart, kart3: () => S.kart3 };
   if (typeof document !== "undefined") document.addEventListener("DOMContentLoaded", init);
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.AVKApp = api;
 })(typeof self !== "undefined" ? self : this);
