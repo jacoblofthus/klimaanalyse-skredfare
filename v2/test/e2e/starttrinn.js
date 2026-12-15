@@ -143,7 +143,7 @@ const vent = (page, sel, re, timeout = 60000) =>
   await f.check('input[name=skredtype][value=jord]');
   await f.click('#ferdig-1');
   await f.waitForSelector('#henting-igjen', { state: 'visible', timeout: 120000 });
-  assert.match(await f.innerText('#henting'), /Kunne ikke hente jordskredvarsler fra NVE\. Prøv igjen\./);
+  assert.match(await f.innerText('#henting'), /Kunne ikke hente varsler fra NVE \(jordskred\)\. Prøv igjen\./);
   assert.match(await f.innerText('#henting'), /Klimadata fra MET \(seNorge\) er hentet\./);
   assert.ok(await f.isHidden('#henting-ferdig'));
   await ctx3.close();

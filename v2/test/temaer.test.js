@@ -260,3 +260,18 @@ test("nysnoregn: tekst, tabell og figur dekker samme vinterår", () => {
   assert.strictEqual(fig.data[0].y.reduce((a, b) => a + b, 0), +m[1]);
   assert.ok(r.tabeller[0].rader.length <= +m[1]);
 });
+
+test("nysno3 og vind sier hvilke celler motorRes er beregnet fra (punktets celle, én celle eller døgnsnitt)", () => {
+  const nabo = Object.assign({}, MET.punkt, { di: 1, dj: 0, alt: MET.punkt.alt + 20 });
+  const met2 = Object.assign({}, MET, { celler: [MET.punkt, nabo] });
+  const to = T.oppdater(prosjekt(), "losne.celler", [{ i: MET.ci, j: MET.cj }, { i: MET.ci + 1, j: MET.cj }]);
+  const r2 = Tm.byggTema("nysno3", ctx({ met: met2, prosjekt: to }));
+  assert.match(r2.fakta[0], /døgnsnitt av de 2 valgte cellene/);
+  assert.ok(r2.fakta.some(f => /fra snitthøyden for de valgte cellene \(/.test(f)), "høydekorreksjonen skal gjelde snitthøyden");
+  assert.ok(!r2.fakta.some(f => /i cellen på/.test(f)));
+  const ingen = T.oppdater(prosjekt(), "losne.celler", []);
+  assert.match(Tm.byggTema("nysno3", ctx({ prosjekt: ingen })).fakta[0], /punktets celle/);
+  assert.match(Tm.byggTema("vind", ctx({ prosjekt: ingen })).fakta[0], /punktets celle/);
+  assert.match(Tm.byggTema("vind", ctx({ met: met2, prosjekt: to })).fakta[0], /døgnsnitt av de 2 valgte cellene/);
+  for (const r of [r2, Tm.byggTema("vind", ctx({ met: met2, prosjekt: to }))]) assert.deepStrictEqual(Tm.sjekkFakta(r.fakta), []);
+});

@@ -48,7 +48,7 @@ legend+*{clear:left}
 label{display:block;font-size:13px;color:var(--dim);margin:8px 0 2px}
 label.cb{display:flex;gap:8px;align-items:center;color:var(--ink);font-size:14px;margin:8px 0;cursor:pointer}
 input[type=checkbox]{width:18px;height:18px;accent-color:var(--aks);flex:none;margin:0}
-input[type=text],input[type=number],select,textarea{width:100%;font:inherit;font-size:15px;padding:7px 9px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--ink)}
+input[type=text],input[type=number],input[type=date],select,textarea{width:100%;font:inherit;font-size:15px;padding:7px 9px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--ink)}
 .rad{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 button{font:inherit;font-size:14px;min-height:40px;padding:7px 14px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:4px;cursor:pointer}
 button.prim{background:var(--aks);color:var(--bg);border-color:var(--aks);font-weight:600}
@@ -70,7 +70,7 @@ button.stor{width:100%;padding:11px 14px;font-size:16px;margin-top:14px}
 
 /* henting: synlig hele tiden mens den pågår */
 #henting{position:sticky;top:0;z-index:1000;margin:14px 0 0;padding:10px 14px 12px;border:2px solid var(--aks);border-radius:8px;background:var(--bg);box-shadow:0 2px 6px rgba(0,0,0,.08)}
-#henting.ferdig{border-color:var(--ok);box-shadow:none}
+#henting.ferdig{position:static;border-color:var(--ok);box-shadow:none}
 #henting.feil{border-color:var(--rod)}
 .fremdrift-tall{display:flex;gap:14px;align-items:baseline;flex-wrap:wrap}
 .fremdrift-tall b{font-size:22px;font-variant-numeric:tabular-nums}.fremdrift-tall span{font-size:14px}
@@ -116,6 +116,62 @@ td.v,th.v{text-align:left;white-space:normal}
 #varighet-fakta table{font-size:12px;width:100%}
 #varighet-fakta th,#varighet-fakta td{padding:3px 6px;white-space:normal;text-align:left}
 #ferdig-3-hjelp.ok{color:var(--ok)}
+
+/* temakort */
+#temaer{margin-top:36px;padding-top:8px;border-top:1px solid var(--line)}
+#temaer>h2{margin-top:16px}
+.kort{border:1px solid var(--line);border-left:4px solid var(--line);border-radius:8px;padding:14px 18px 16px;margin:16px 0;background:var(--bg)}
+.kort[data-status=forventning],.kort[data-status=vist]{border-left-color:var(--merkkant)}
+.kort[data-status=vurdert]{border-left-color:var(--ok)}
+.korthode{display:flex;gap:8px 16px;align-items:flex-start;flex-wrap:wrap}
+.korthode>div:first-child{flex:1 1 260px}
+.korthode h3{font-size:16px;margin:0}
+.korthode .skredtyper{display:block}
+.kort .status{font-size:13px;padding:3px 10px;border-radius:12px;background:var(--flate);border:1px solid var(--line);white-space:nowrap;align-self:center}
+.kort .status[data-status=vurdert]{color:var(--ok);border-color:var(--ok)}
+.kort .status[data-status=forventning],.kort .status[data-status=vist]{color:var(--varsel);border-color:var(--merkkant)}
+.hodeknapper{display:flex;gap:8px;flex-wrap:wrap}
+.kort .forventning{margin-top:10px;max-width:620px}
+.kort .forventning label.spm{font-size:14px;color:var(--ink);font-weight:600;margin:4px 0 6px}
+.kort .forventning select{width:auto;min-width:200px}
+.tallfelt{display:flex;gap:8px;align-items:center}.tallfelt input{width:160px}.tallfelt span{color:var(--dim);font-size:14px}
+.kort input:disabled,.kort select:disabled,.kort textarea:disabled{background:var(--flate);color:var(--ink);opacity:1;cursor:not-allowed}
+.kort .knapper{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px}
+.kort .hjelp{flex:1 1 200px}
+.feilboks p{margin:10px 0 0;font-size:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.feilboks p.feil{color:var(--rod)}
+.feilboks p.hentet-igjen{color:var(--dim)}
+.kort .resultat{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.kort .resultat h4,.datakilde h4{font-size:14px;margin:14px 0 4px}
+.kort .venter{color:var(--dim);font-size:14px}
+.figurer{display:grid;gap:12px}
+.figurer.n2{grid-template-columns:repeat(2,minmax(0,1fr))}.figurer.n3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.figurer .plot{height:420px;background:#fff;border:1px solid var(--line);border-radius:6px}
+.figurer.n3 .plot{height:440px}
+.sammenlign{background:var(--is);border-left:3px solid var(--iskant);padding:8px 12px;margin:12px 0 0;font-size:14px}
+ul.fakta{margin:4px 0 0;padding-left:20px;font-size:14px;max-width:980px}ul.fakta li{margin:3px 0}
+.kort .tabbox{margin-top:12px}
+.kort caption{text-align:left;font-weight:600;font-size:13px;padding:0 0 4px;caption-side:top}
+.kort .kilder{font-size:13px}
+.vurderingboks{margin-top:14px;max-width:980px}
+.vurderingboks label{font-size:14px;color:var(--ink);font-weight:600}
+.datakilde{margin-top:12px;padding:10px 14px 12px;background:var(--flate);border-radius:6px;max-width:980px}
+.datakilde h4{margin-top:0}
+.datakilde ul.lenker{margin:6px 0;padding-left:18px;font-size:14px}
+.datakilde ul.lenker li.ok::marker{content:"✓  ";color:var(--ok)}
+.datakilde a{color:var(--aks)}
+.slipp{border:2px dashed var(--line);border-radius:6px;padding:12px;text-align:center;font-size:13px;color:var(--dim);margin-top:8px;cursor:pointer;background:var(--bg)}
+.slipp.over-dra{border-color:var(--aks);color:var(--ink)}
+.vind-status.feil{color:var(--rod)}
+.hendelsesfelt{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap}.hendelsesfelt .bred{flex:1 1 240px}
+.hendelsesliste{margin:8px 0 0;padding-left:18px;font-size:14px}.hendelsesliste li{margin:4px 0}.hendelsesliste button{min-height:30px;padding:2px 10px;margin-left:8px}
+.feltrad{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+#flere-temaer{margin:20px 0 0;padding:12px 16px;border:1px dashed var(--line);border-radius:8px}
+#flere-liste{list-style:none;padding:0;margin:8px 0 0}#flere-liste li{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}
+#statuslinje{position:sticky;bottom:0;z-index:900;display:flex;gap:12px 20px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:20px 0 0;padding:10px 16px;border:1px solid var(--line);border-radius:8px;background:var(--bg);box-shadow:0 -2px 8px rgba(0,0,0,.08)}
+#statustekst{margin:0;font-size:15px;font-weight:600}
+#kilder{margin-top:28px}
+@media(max-width:1020px){.figurer.n2,.figurer.n3{grid-template-columns:1fr}.feltrad{grid-template-columns:1fr 1fr}}
 
 [hidden]{display:none!important}
 .skjult{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
@@ -254,8 +310,24 @@ td.v,th.v{text-align:left;white-space:normal}
       </div>
     </div>
   </section>
-  <section id="temaer"></section>
-  <section id="statuslinje"></section>
+  <section id="temaer" aria-labelledby="temaer-tittel" hidden>
+    <h2 id="temaer-tittel">Temaer</h2>
+    <p class="liten smal">Hvert tema går fra forventning til figur og fakta og til din egen vurdering. Svar på spørsmålet før figuren vises, eller hopp over forventningen. Forventningen kan ikke endres etter at figuren er vist. Verktøyet skriver bare fakta. Vurderingen skriver du.</p>
+    <div id="kortliste"></div>
+    <section id="flere-temaer" aria-labelledby="flere-tittel" hidden>
+      <h3 id="flere-tittel">Flere temaer</h3>
+      <p class="liten">Disse temaene kan velges til for de valgte skredtypene.</p>
+      <ul id="flere-liste"></ul>
+    </section>
+  </section>
+  <section id="statuslinje" aria-label="Status for temaene" hidden>
+    <p id="statustekst" role="status" aria-live="polite"></p>
+    <button id="eksporter-alt" class="prim" type="button">Eksporter kapittel (Word)</button>
+  </section>
+  <section id="kilder" aria-labelledby="kilder-tittel" hidden>
+    <h2 id="kilder-tittel">Kilder</h2>
+    <ul id="kildeliste" class="kilder"></ul>
+  </section>
 </main>
 <script src="lib/docx.iife.js"></script>
 <script src="lib/leaflet.js"></script>
@@ -267,6 +339,7 @@ td.v,th.v{text-align:left;white-space:normal}
 <script src="analyse.js"></script>
 <script src="varsler.js"></script>
 <script src="temaer.js"></script>
+<script src="kort.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

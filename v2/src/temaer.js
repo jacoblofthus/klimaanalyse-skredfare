@@ -168,13 +168,15 @@
 
   // ================================================================ temaene
   // --- 3-døgns nysnø
-  function byggNysno3({ motorRes: R, prosjekt }) {
+  // motorRes er beregnet fra seriene for de valgte cellene (app: samme regel som valgteSerier); met gir teksten om cellene.
+  function byggNysno3({ motorRes: R, prosjekt, met }) {
     const kilder = [KILDE.veileder, KILDE.nve22, KILDE.senorge, KILDE.lussana, ...kravKilder(kravInfo(prosjekt))];
     if (!R || !R.gumbel) return tomt("Returverdier for 3-døgns nysnø kan ikke beregnes: snødata (sd, fsw, sdfsw) er ikke hentet.", kilder);
     const M = R.meta, G = R.gumbel, Pt = R.pot_3d, N = R.antall_aar, e = M.tre_enhet, k = kravInfo(prosjekt);
     const ut = nyttUt(); ut.kilder = kilder;
-    const Ts = scenarier(prosjekt);
-    ut.fakta.push(`Returverdiene er beregnet fra ${N} årsmaksima av ${M.tre_navn.charAt(0).toLowerCase() + M.tre_navn.slice(1)} (${M.aarstekst}, ${M.periode[0].slice(0, 4)}–${M.periode[1].slice(0, 4)}) i cellen på ${fmt(M.hoyde)} moh.`);
+    const Ts = scenarier(prosjekt), Sv = valgteSerier(met, prosjekt);
+    if (Sv) ut.fakta.push(cellefakta(Sv));
+    ut.fakta.push(`Returverdiene er beregnet fra ${N} årsmaksima av ${M.tre_navn.charAt(0).toLowerCase() + M.tre_navn.slice(1)} (${M.aarstekst}, ${M.periode[0].slice(0, 4)}–${M.periode[1].slice(0, 4)})${Sv && Sv.antall > 1 ? "" : ` i cellen på ${fmt(M.hoyde)} moh`}.`);
     ut.fakta.push(`Gumbel er tilpasset med maximum likelihood (μ = ${fmt(G.mu, 2)} ${e}, β = ${fmt(G.beta, 2)} ${e}), og 95 % konfidensintervall er beregnet med deltametoden (NVE rapport 22/2014).`);
     if (Pt) ut.fakta.push(`POT/GPD bruker ${Pt.n} uavhengige topper med minst 5 døgn mellom, terskel u = ${fmt(Pt.u, 1)} ${e} og λ = ${fmt(Pt.lambda, 2)} per år.`);
     const Tn = k ? k.T : 100, rT = gumbelNiva(G, Tn);
@@ -186,7 +188,7 @@
     const l = prosjekt && prosjekt.losne;
     if (e === "cm" && rT && l && tall(l.hFra) && tall(l.hTil) && tall(M.hoyde)) {
       const just = h => rT.x + 0.05 * (h - M.hoyde);
-      ut.fakta.push(`Med høydekorreksjonen i NVE-veilederen (±5 cm nysnø per 100 høydemeter) fra cellens ${fmt(M.hoyde)} moh. gir ${fmt(Tn)}-årsverdien ${fmt(just(l.hFra), 1)} cm i ${fmt(l.hFra)} moh. og ${fmt(just(l.hTil), 1)} cm i ${fmt(l.hTil)} moh.`);
+      ut.fakta.push(`Med høydekorreksjonen i NVE-veilederen (±5 cm nysnø per 100 høydemeter) fra ${Sv && Sv.antall > 1 ? `snitthøyden for de valgte cellene (${fmt(M.hoyde)} moh.)` : `cellens ${fmt(M.hoyde)} moh.`} gir ${fmt(Tn)}-årsverdien ${fmt(just(l.hFra), 1)} cm i ${fmt(l.hFra)} moh. og ${fmt(just(l.hTil), 1)} cm i ${fmt(l.hTil)} moh.`);
     }
     ut.tabeller.push({ tittel: `Returverdier for 3-døgns nysnø (${e}) med 95 % konfidensintervall`,
       kolonner: ["Returperiode", `Gumbel (${e})`, "Gumbel 95 % KI", `POT/GPD (${e})`, "POT/GPD 95 % KI", "Ekstrapolasjon"],
@@ -253,11 +255,13 @@
   // --- vind (NVE, lagt inn manuelt)
   const RETN8 = ["N", "NØ", "Ø", "SØ", "S", "SV", "V", "NV"];
   const RETN16 = ["N", "NNØ", "NØ", "ØNØ", "Ø", "ØSØ", "SØ", "SSØ", "S", "SSV", "SV", "VSV", "V", "VNV", "NV", "NNV"];
-  function byggVind({ motorRes: R }) {
+  function byggVind({ motorRes: R, prosjekt, met }) {
     const kilder = [KILDE.nveVind, KILDE.veileder];
     const V = R && R.vind;
     if (!V) return tomt("Vinddata er ikke lagt inn.", kilder);
     const ut = nyttUt(); ut.kilder = kilder;
+    const Sv = valgteSerier(met, prosjekt);
+    if (Sv) ut.fakta.push(`Nysnø, temperatur og nedbør som deler inn døgnene, er fra seNorge (MET). ${cellefakta(Sv)}`);
     const nsek = V.alle.sektorer ? V.alle.sektorer.length : 8, retn = nsek === 16 ? RETN16 : RETN8;
     const sum = a => a.reduce((s, v) => s + v, 0), dager = Rr => Rr && Rr.n ? Rr.sektorer.map((_, j) => sum(Rr.prosent.map(r => r[j]))) : null;
     const aar = `${V.periode[0].slice(0, 4)}–${V.periode[1].slice(0, 4)}`;

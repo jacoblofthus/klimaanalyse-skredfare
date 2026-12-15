@@ -230,3 +230,32 @@ test("hentVarsler mellomlagrer resultat uten feil i 30 døgn (ruling 12b)", asyn
   const d = await V.hentVarsler({ kommunenr: "1865", lonlat: OSLO, skredtyper: ["jord"], hent: stub(), na: NA, lager: odelagt });
   assert.deepEqual(d.feil, {});
 });
+
+test("Review 3: hentVarsler med kilder henter bare den kilden, uten mellomlager; lagreVarsler lagrer samlet resultat", async () => {
+  const m = new Map(), lager = { hent: async k => m.get(k) || null, lagre: async (k, post) => { m.set(k, post); } };
+  // første henting: MET feiler, jord er fylt, ingenting lagres
+  const a = await V.hentVarsler({ kommunenr: "1865", lonlat: OSLO, skredtyper: ["jord"], hent: stub({ avvis: u => u.includes("api.met.no") }), na: NA, vent: 0, lager });
+  assert.ok(a.feil.met && a.jord);
+  assert.equal(m.size, 0);
+  // nytt forsøk for MET alene: ingen kall mot NVE, og lageret verken leses eller skrives
+  const kall = [];
+  const lest = [];
+  const sporLager = { hent: async k => { lest.push(k); return null; }, lagre: lager.lagre };
+  const b = await V.hentVarsler({ kommunenr: "1865", lonlat: OSLO, skredtyper: ["jord"], kilder: ["met"], hent: stub({ kall }), na: NA, lager: sporLager });
+  assert.ok(kall.length > 0 && kall.every(u => u.includes("api.met.no")), "bare api.met.no skal kalles");
+  assert.deepEqual(Object.keys(b).sort(), ["feil", "met"]);
+  assert.deepEqual(b.feil, {});
+  assert.equal(lest.length, 0);
+  assert.equal(m.size, 0);
+  // samlet resultat uten feil lagres, og neste henting kommer fra lageret
+  const samlet = { ...a, met: b.met, feil: {} };
+  await V.lagreVarsler({ kommunenr: "1865", lonlat: OSLO, skredtyper: ["jord"], na: NA, lager }, samlet);
+  assert.equal(m.size, 1);
+  const kall2 = [];
+  const c = await V.hentVarsler({ kommunenr: "1865", lonlat: OSLO, skredtyper: ["jord"], hent: stub({ kall: kall2 }), na: NA, lager });
+  assert.equal(kall2.length, 0);
+  assert.deepEqual(c, samlet);
+  // resultat med feil lagres ikke
+  await V.lagreVarsler({ kommunenr: "1866", lonlat: OSLO, skredtyper: ["jord"], na: NA, lager }, a);
+  assert.equal(m.size, 1);
+});

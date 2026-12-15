@@ -2,12 +2,12 @@
    og datahenting i bakgrunnen med fremdrift. Kart, landsraster og spennlinje som i versjon 1. */
 (function (root) {
   "use strict";
-  const T = root.AVKTilstand, Met = root.AVKDataMet, V = root.AVKVarsler, K = root.AVKlima, Tem = root.AVKTemaer, A = root.AVKAnalyse;
+  const T = root.AVKTilstand, Met = root.AVKDataMet, V = root.AVKVarsler, K = root.AVKlima, Tem = root.AVKTemaer, A = root.AVKAnalyse, Kort = root.AVKKort;
   const SKREDTYPER = ["sno", "sorpe", "jord", "stein"];
   const AKTIV = "avk2-aktiv";
   const MELD_LAGRE = "Kunne ikke lagre prosjektet i nettleseren. Lagre det som fil.";
   const MELD_UTENFOR = "Punktet ligger utenfor seNorge-dataene (sjø eller utenfor Norge). Velg et punkt på land.";
-  const KILDENAVN = { jord: "jordskredvarsler fra NVE", sno: "snøskredvarsler fra NVE", met: "farevarsler for regn fra MET", alle: "varsler" };
+  const KILDENAVN = { jord: "varsler fra NVE (jordskred)", sno: "varsler fra NVE (snøskred)", met: "farevarsler fra MET", alle: "varsler" };
   const fmt = (v, d = 0) => v == null || isNaN(v) ? "–" : Number(v).toLocaleString("nb-NO", { minimumFractionDigits: d, maximumFractionDigits: d });
   const tall = v => typeof v === "number" && isFinite(v);
   const gyldigPunkt = (n, o) => tall(n) && tall(o) && n > 6400000 && n < 8000000 && o > -100000 && o < 1200000;
@@ -134,6 +134,7 @@
     if (punkt) { nk.href = `https://norgeskart.no/#!?project=norgeskart&layers=1002&zoom=12&lat=${p.nord}&lon=${p.ost}&markerLat=${p.nord}&markerLon=${p.ost}`; nk.textContent = "Vis punktet i Norgeskart"; }
     else { nk.href = "https://norgeskart.no/"; nk.textContent = "Finn koordinater i Norgeskart"; }
     visTrinn3();
+    if (Kort) Kort.vis();
   }
 
   function visListe() {
@@ -237,8 +238,8 @@
     H.varslerFerdig = false;
     if (!H.trengerVarsler) { H.varsler = { feil: {} }; H.varslerFerdig = true; return; }
     try {
-      const kommunenr = V.finnKommunenr(H.nord, H.ost, await kommuner());
-      H.varsler = await V.hentVarsler({ kommunenr, lonlat: V.utm33TilLonLat(H.ost, H.nord), skredtyper: H.skredtyper });
+      H.kommunenr = V.finnKommunenr(H.nord, H.ost, await kommuner());
+      H.varsler = await V.hentVarsler({ kommunenr: H.kommunenr, lonlat: V.utm33TilLonLat(H.ost, H.nord), skredtyper: H.skredtyper });
     } catch (e) { H.varsler = { feil: { alle: (e && e.message) || String(e) } }; }
     H.varslerFerdig = true;
     if (H !== S.henting) return;
@@ -265,26 +266,59 @@
       : H.metFeil ? "Kunne ikke hente klimadata fra MET. Prøv igjen. Det som er hentet, er lagret i nettleseren."
       : "Klimadata fra MET (seNorge) er hentet.";
 
-    const v = $("henting-varsler"), feil = H.varslerFerdig ? Object.keys((H.varsler && H.varsler.feil) || {}) : [];
+    const v = $("henting-varsler"), henter = H.henter ? [...H.henter] : [];
+    const feil = H.varslerFerdig ? Object.keys((H.varsler && H.varsler.feil) || {}).filter(k => !henter.includes(k)) : [];
     const kilder = H.skredtyper.some(t => t === "jord" || t === "sorpe") ? "NVE og MET" : "NVE";
     v.hidden = !H.trengerVarsler;
     v.className = feil.length ? "feil" : "";
     v.textContent = !H.varslerFerdig ? `Henter varsler fra ${kilder} … (kan ta flere minutter)`
-      : feil.length ? feil.map(k => `Kunne ikke hente ${KILDENAVN[k] || "varsler"}. Prøv igjen.`).join(" ")
-      : `Varsler fra ${kilder} er hentet.`;
+      : [...henter.map(k => `Henter ${KILDENAVN[k] || "varsler"} på nytt …`), ...feil.map(k => `Kunne ikke hente ${KILDENAVN[k] || "varsler"}. Prøv igjen.`)].join(" ")
+        || `Varsler fra ${kilder} er hentet.`;
 
-    const ferdig = metOk && H.varslerFerdig && !feil.length;
+    const ferdig = metOk && H.varslerFerdig && !feil.length && !henter.length;
     $("henting-ferdig").hidden = !ferdig;
-    $("henting-igjen").hidden = !(H.metFerdig && H.varslerFerdig) || utenfor || ferdig;
+    $("henting-igjen").hidden = !(H.metFerdig && H.varslerFerdig) || utenfor || ferdig || henter.length > 0;
     boks.classList.toggle("ferdig", ferdig);
     boks.classList.toggle("feil", !!H.metFeil || feil.length > 0);
+    if (Kort) Kort.vis();
   }
 
   function provIgjen() {
     const H = S.henting;
     if (!H) return;
     if (H.metFeil && !(H.metFeil instanceof Met.UtenforData)) hentKlima(H);
-    if (H.varsler && Object.keys(H.varsler.feil || {}).length) hentAlleVarsler(H);
+    const feil = Object.keys((H.varsler && H.varsler.feil) || {});
+    if (feil.includes("alle") || (feil.length && !H.kommunenr)) hentAlleVarsler(H);
+    else feil.forEach(k => hentVarselKilde(H, k));
+    visHenting();
+  }
+
+  // Nytt forsøk for én varselkilde (jord, met eller sno), uten å hente de andre på nytt (Review 3).
+  // Resultatet flettes inn i det som er hentet, og det samlede resultatet mellomlagres når ingen kilde har feil.
+  async function hentVarselKilde(H, kilde) {
+    if (!H.henter) H.henter = new Set();
+    if (H.henter.has(kilde)) return;
+    H.henter.add(kilde);
+    if (H === S.henting) { visHenting(); meldData(H); }
+    let r;
+    const lonlat = V.utm33TilLonLat(H.ost, H.nord);
+    try { r = await V.hentVarsler({ kommunenr: H.kommunenr, lonlat, skredtyper: H.skredtyper, kilder: [kilde] }); }
+    catch (e) { r = { feil: { [kilde]: (e && e.message) || String(e) } }; }
+    const feil = Object.assign({}, H.varsler.feil);
+    delete feil[kilde];
+    H.varsler = Object.assign({}, H.varsler, r, { feil: Object.assign(feil, r.feil) });
+    H.henter.delete(kilde);
+    if (!Object.keys(H.varsler.feil).length) V.lagreVarsler({ kommunenr: H.kommunenr, lonlat, skredtyper: H.skredtyper }, H.varsler);
+    if (H !== S.henting) return;
+    visHenting(); meldData(H);
+  }
+  // Knappen «Prøv igjen» i et temakort: kilde er klima (MET-data), alle (hele varselhentingen) eller én varselkilde.
+  function provIgjenKilde(kilde) {
+    const H = S.henting;
+    if (!H) return;
+    if (kilde === "klima") { if (H.metFeil && !(H.metFeil instanceof Met.UtenforData)) hentKlima(H); }
+    else if (kilde === "alle" || !H.kommunenr) hentAlleVarsler(H);
+    else if (H.varsler && H.varsler.feil && H.varsler.feil[kilde]) hentVarselKilde(H, kilde);
     visHenting();
   }
 
@@ -591,8 +625,10 @@
     $("felt-begrunnelse").addEventListener("input", e => endreFelt("begrunnelse", e.target.value));
     $("ferdig-3").addEventListener("click", () => {
       if (!T.starttrinnFerdig(S.p, 3)) return;
+      const forste = S.aapnet < 4;
       S.aapnet = Math.max(S.aapnet, 4);
       vis();
+      if (forste) $("temaer").scrollIntoView({ behavior: "smooth", block: "start" });
     });
     document.addEventListener("avk2-data", () => vis());
   }
@@ -682,6 +718,8 @@
     $("pm-apne-fil").addEventListener("click", () => $("pm-fil").click());
     $("pm-fil").addEventListener("change", e => { const f = e.target.files[0]; e.target.value = ""; if (f) aapneFil(f); });
     initTrinn3();
+    if (Kort) Kort.init({ prosjekt: () => S.p, henting: () => S.henting, metKlar, endre, provIgjen: provIgjenKilde,
+      synlig: () => S.aapnet >= 4, kommuner });
 
     let p = null;
     try { const id = localStorage.getItem(AKTIV); if (id) p = T.hentProsjekt(id); } catch (e) {}

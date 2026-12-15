@@ -280,36 +280,44 @@
   })();
 
   // skredtyper styrer hva som hentes: jord (NVE) og met for jord og sørpe, sno (NVE) for sno og sørpe.
-  async function hentVarsler({ kommunenr, lonlat, skredtyper = [], hent = (u, o) => fetch(u, o), fremdrift, na = new Date(), forsok = 3, vent = 400, lager = IDB_LAGER } = {}) {
-    const nokkel = lager ? varselNokkel(kommunenr, lonlat, skredtyper) : null;
+  // kilder (valgfritt, f.eks. ["met"]): hent bare disse kildene på nytt. Svaret har da bare de kildene, og
+  // mellomlageret verken leses eller skrives; den som setter sammen resultatet, lagrer det med lagreVarsler.
+  async function hentVarsler({ kommunenr, lonlat, skredtyper = [], kilder = null, hent = (u, o) => fetch(u, o), fremdrift, na = new Date(), forsok = 3, vent = 400, lager = IDB_LAGER } = {}) {
+    if (kilder) return hentVarslerFraNett({ kommunenr, lonlat, skredtyper, kilder, hent, fremdrift, na, forsok, vent });
     if (lager) {
       let post = null;
-      try { post = await lager.hent(nokkel); } catch (e) {}
+      try { post = await lager.hent(varselNokkel(kommunenr, lonlat, skredtyper)); } catch (e) {}
       if (post && na.getTime() - post.t >= 0 && na.getTime() - post.t < LAGER_DOGN * 864e5) return post.v;
     }
-    const ut = await hentVarslerFraNett({ kommunenr, lonlat, skredtyper, hent, fremdrift, na, forsok, vent });
-    if (lager && !Object.keys(ut.feil).length) { try { await lager.lagre(nokkel, { t: na.getTime(), v: ut }); } catch (e) {} }
+    const ut = await hentVarslerFraNett({ kommunenr, lonlat, skredtyper, kilder: null, hent, fremdrift, na, forsok, vent });
+    await lagreVarsler({ kommunenr, lonlat, skredtyper, na, lager }, ut);
     return ut;
   }
 
-  async function hentVarslerFraNett({ kommunenr, lonlat, skredtyper, hent, fremdrift, na, forsok, vent }) {
+  // Lagrer et samlet varselresultat i mellomlageret (30 døgn), men bare når ingen kilde har feil.
+  async function lagreVarsler({ kommunenr, lonlat, skredtyper = [], na = new Date(), lager = IDB_LAGER } = {}, ut) {
+    if (!lager || !ut || Object.keys(ut.feil || {}).length) return;
+    try { await lager.lagre(varselNokkel(kommunenr, lonlat, skredtyper), { t: na.getTime(), v: ut }); } catch (e) {}
+  }
+
+  async function hentVarslerFraNett({ kommunenr, lonlat, skredtyper, kilder, hent, fremdrift, na, forsok, vent }) {
     const har = t => skredtyper.includes(t), valg = { forsok, vent };
     const ut = { feil: {} };
     const jobber = [];
-    const kjor = (kilde, f) => jobber.push(f().then(r => { ut[kilde] = r; }, e => { ut.feil[kilde] = (e && e.message) || String(e); }));
+    const kjor = (kilde, f) => { if (!kilder || kilder.includes(kilde)) jobber.push(f().then(r => { ut[kilde] = r; }, e => { ut.feil[kilde] = (e && e.message) || String(e); })); };
     if (har("jord") || har("sorpe")) {
       kjor("jord", () => hentJord(kommunenr, hent, na, valg));
       kjor("met", () => hentMet(lonlat, hent, na, valg, fremdrift));
     }
     if (har("sno") || har("sorpe")) {
       const regioner = regionerForKommune(kommunenr);
-      if (!regioner.length) ut.sno = { perVinter: {}, totalt: 0, utenforRegion: true };
+      if (!regioner.length) { if (!kilder || kilder.includes("sno")) ut.sno = { perVinter: {}, totalt: 0, utenforRegion: true }; }
       else kjor("sno", () => hentSno(regioner, hent, na, valg));
     }
     await Promise.all(jobber);
     return ut;
   }
 
-  const api = { utm33TilLonLat, punktIPolygon, parseTerskel, tellMet, tellJordskred, tellSnoskred, regionerForKommune, hentVarsler, lastKommuner, finnKommunenr };
+  const api = { utm33TilLonLat, punktIPolygon, parseTerskel, tellMet, tellJordskred, tellSnoskred, regionerForKommune, hentVarsler, lagreVarsler, lastKommuner, finnKommunenr };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.AVKVarsler = api;
 })(typeof self !== "undefined" ? self : this);
