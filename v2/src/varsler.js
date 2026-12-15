@@ -237,20 +237,22 @@
     const perioder = [];
     let [y, m] = MET_FRA.split("-").map(Number);
     while (y < na.getFullYear() || (y === na.getFullYear() && m < na.getMonth() + 1)) { perioder.push(`${y}-${pad(m)}`); if (++m > 12) { m = 1; y++; } }
-    const treff = [], manglende = []; let ferdig = 0, avbrutt = false;
+    const treff = [], feilet = new Set(); let ferdig = 0;
     await parallelt(perioder, 4, async p => {
-      if (avbrutt) return;
       try {
         const d = await hentJson(hent, MET_ARKIV + p, valg);
         for (const f of (d && d.features) || []) if (f.properties && (f.properties.event === "rain" || f.properties.event === "rainFlood") && punktIPolygon(lonlat, f.geometry)) treff.push(f);
       } catch (e) {
-        // MET-arkivet svarer 400 for måneder det ikke har lagt ut ennå: manglende måned, ikke nettverksfeil.
-        if (e instanceof HttpFeil && (e.status === 400 || e.status === 404)) manglende.push(p); else { avbrutt = true; throw e; }
+        // MET-arkivet svarer 400 (uten CORS-header, så nettleseren melder TypeError «Failed to fetch») for måneder det
+        // ikke har lagt ut ennå. Enhver feil teller som manglende måned; feil settes bare hvis mer enn halvparten svikter.
+        feilet.add(p);
       }
       if (fremdrift) fremdrift({ kilde: "met", ferdig: ++ferdig, totalt: perioder.length });
     });
-    if (perioder.length && manglende.length === perioder.length) throw new Error("MET svarte ikke med varselarkiv");
-    return { ...tellMet(treff, lonlat), manglende: manglende.sort() };
+    const lykkes = perioder.filter(p => !feilet.has(p));
+    if (perioder.length && (!lykkes.length || feilet.size * 2 > perioder.length)) throw new Error("MET svarte ikke med varselarkiv");
+    const til = lykkes.length ? lykkes[lykkes.length - 1] : null;
+    return { ...tellMet(treff, lonlat), manglende: [...feilet].sort(), dekket: { fra: MET_FRA, til } };
   }
 
   // ---- mellomlager: resultat uten feil lagres i 30 døgn (IndexedDB i nettleseren; uten IndexedDB, som i Node, ikke lagret)

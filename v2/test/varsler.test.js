@@ -169,6 +169,18 @@ test("hentVarsler: MET 400 for måneder som ikke er lagt ut gir manglende måned
   assert.ok(b.feil.met);
 });
 
+test("hentVarsler: nettleserens TypeError (400 uten CORS) for måneder etter 2026-04 gir dekket.til og ingen feil.met", async () => {
+  const hent = async url => {
+    if (url.includes("api.met.no")) { const p = url.split("period=")[1]; if (p > "2026-04") throw new TypeError("Failed to fetch"); return { ok: true, status: 200, json: async () => MET }; }
+    return { ok: true, status: 200, json: async () => JORD };
+  };
+  const r = await V.hentVarsler({ kommunenr: "1865", lonlat: OSLO, skredtyper: ["jord"], hent, na: new Date("2026-12-15T12:00:00"), vent: 0 });
+  assert.equal(r.feil.met, undefined);
+  assert.equal(r.met.dekket.til, "2026-04");
+  assert.equal(r.met.dekket.fra, "2019-01");
+  assert.ok(r.met.manglende.includes("2026-05") && !r.met.manglende.includes("2026-04"));
+});
+
 test("Review 3: vedvarende NVE 500 gir feil.jord og feil.sno med få kall, ikke tomme data", async () => {
   const kall = [];
   const hent = async url => { kall.push(url); return { ok: false, status: 500, json: async () => ({ Message: "x" }) }; };
