@@ -19,10 +19,10 @@ function lastMet() {
   return { t0: Date.UTC(1958, 0, 1), dager: d.dager, ci: d.ci, cj: d.cj, radius: 0, celler: [celle], punkt: celle };
 }
 const MET = lastMet();
-const AVK2_TESTPUNKT = JSON.parse(fs.readFileSync("/home/user/av-klima/web/data/testpunkt.json", "utf8"));
+const AVK2_TESTPUNKT = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "data", "testpunkt.json"), "utf8"));
 const MOTOR = motor.analyser(AVK2_TESTPUNKT.themes);
-const KSS = JSON.parse(zlib.gunzipSync(fs.readFileSync("/home/user/av-klima/web/kss/kss.json.gz")).toString("utf8"));
-const KOMM = JSON.parse(zlib.gunzipSync(fs.readFileSync("/home/user/av-klima/web/kss/kommuner.json.gz")).toString("utf8"));
+const KSS = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(__dirname, "..", "data", "kss.json.gz"))).toString("utf8"));
+const KOMM = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(__dirname, "..", "data", "kommuner.json.gz"))).toString("utf8"));
 const KOMMUNENR = V.finnKommunenr(6870000, 262000, KOMM);
 
 const VARSLER = {

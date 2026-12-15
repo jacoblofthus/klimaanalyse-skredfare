@@ -81,7 +81,7 @@ test("regionerForKommune: Lofoten-kommune har regioner, Oslo ingen", () => {
 });
 
 test("finnKommunenr finner Oslo fra UTM33 med versjon 1 sine kommunegrenser", () => {
-  const komm = JSON.parse(fs.readFileSync("/home/user/av-klima/web/kss/kommuner.json", "utf8"));
+  const komm = JSON.parse(require("node:zlib").gunzipSync(fs.readFileSync(path.join(__dirname, "..", "data", "kommuner.json.gz"))).toString("utf8"));
   assert.equal(V.finnKommunenr(6649800, 262500, komm), "0301");
 });
 
