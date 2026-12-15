@@ -13,6 +13,7 @@ DATA = (
     "window.AVK2_RAST=" + kompakt({"indeks": json.load(open(f"{W}/rast/indeks.json")), "data": b64(f"{W}/rast/alle.gz")}) + ";"
     + f'window.AVK2_KSS_GZ="{b64(W + "/kss/kss.json.gz")}";'
     + f'window.AVK2_KOMM_GZ="{b64(W + "/kss/kommuner.json.gz")}";'
+    + "window.AVK2_SNOREG=" + kompakt(json.load(open(f"{SRC}/data/snoskredregioner.json"))) + ";"
     + "window.AVK2_TESTPUNKT=" + kompakt(json.load(open(f"{W}/data/testpunkt.json"))) + ";"
 )
 EKSTERN = {"lib/docx.iife.js": f"{W}/lib/docx.iife.js", "lib/leaflet.js": f"{W}/lib/leaflet.js", "plotly.min.js": PLOTLY}

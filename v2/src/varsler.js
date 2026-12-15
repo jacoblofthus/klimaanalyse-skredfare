@@ -1,0 +1,240 @@
+/* Varselhistorikk fra NVE (jordskred, snøskred) og MET (regn, styrtregn).
+   Rene telle-funksjoner pluss henteløkke; nettverket (hent) kan sendes inn for test. */
+(function (root) {
+  "use strict";
+  const NVE_JORD = "https://api01.nve.no/hydrology/forecast/landslide/v1.0.8/api/Warning/Municipality";
+  const NVE_SNO = "https://api01.nve.no/hydrology/forecast/avalanche/v6.3.0/api/AvalancheWarningByRegion/Detail";
+  const MET_ARKIV = "https://api.met.no/weatherapi/metalerts/2.0/archive.json?period=";
+  const JORD_FRA_AAR = 2013;            // NVEs jordskredvarsling
+  const SNO_FRA_VINTER = 2013;          // vinter 2012/13 (1.9.–31.8.)
+  const MET_FRA = "2019-01";
+  const HENT_MED_TIDSAVBRUDD_MS = 120000;
+  const NIVAA = { 2: "gul", 3: "oransje", 4: "rod" };
+
+  const tomNivaa = () => ({ gul: 0, oransje: 0, rod: 0 });
+  const dato = s => String(s).slice(0, 10);
+
+  // ---- koordinater og geometri
+  // UTM sone 33 (ETRS89/WGS84) til [lon, lat] i grader, Krüger-rekke (n^4).
+  function utm33TilLonLat(ost, nord) {
+    const a = 6378137, f = 1 / 298.257222101, n = f / (2 - f), k0 = 0.9996;
+    const A = a / (1 + n) * (1 + n * n / 4 + n ** 4 / 64);
+    const beta = [n / 2 - 2 * n * n / 3 + 37 * n ** 3 / 96 - n ** 4 / 360, n * n / 48 + n ** 3 / 15 - 437 * n ** 4 / 1440, 17 * n ** 3 / 480 - 37 * n ** 4 / 840, 4397 * n ** 4 / 161280];
+    const delta = [2 * n - 2 * n * n / 3 - 2 * n ** 3 + 116 * n ** 4 / 45, 7 * n * n / 3 - 8 * n ** 3 / 5 - 227 * n ** 4 / 45, 56 * n ** 3 / 15 - 136 * n ** 4 / 35, 4279 * n ** 4 / 630];
+    const xi = nord / (k0 * A), eta = (ost - 500000) / (k0 * A);
+    let xi2 = xi, eta2 = eta;
+    for (let j = 1; j <= 4; j++) {
+      xi2 -= beta[j - 1] * Math.sin(2 * j * xi) * Math.cosh(2 * j * eta);
+      eta2 -= beta[j - 1] * Math.cos(2 * j * xi) * Math.sinh(2 * j * eta);
+    }
+    const chi = Math.asin(Math.sin(xi2) / Math.cosh(eta2));
+    let lat = chi;
+    for (let j = 1; j <= 4; j++) lat += delta[j - 1] * Math.sin(2 * j * chi);
+    const lon = 15 * Math.PI / 180 + Math.atan2(Math.sinh(eta2), Math.cos(xi2));
+    return [lon * 180 / Math.PI, lat * 180 / Math.PI];
+  }
+
+  function iRing(ring, x, y) {
+    let inn = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const xi = ring[i][0], yi = ring[i][1], xj = ring[j][0], yj = ring[j][1];
+      if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inn = !inn;
+    }
+    return inn;
+  }
+  const iPolygon = (rings, x, y) => rings.length > 0 && iRing(rings[0], x, y) && !rings.slice(1).some(h => iRing(h, x, y));
+  function punktIPolygon([lon, lat], geometry) {
+    if (!geometry || !geometry.coordinates) return false;
+    if (geometry.type === "Polygon") return iPolygon(geometry.coordinates, lon, lat);
+    if (geometry.type === "MultiPolygon") return geometry.coordinates.some(p => iPolygon(p, lon, lat));
+    return false;
+  }
+
+  // ---- kommunenummer fra kommunegrensene (AVK2_KOMM_GZ, samme format og oppslag som versjon 1)
+  async function lastKommuner(b64 = root.AVK2_KOMM_GZ) {
+    const bin = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+    return JSON.parse(await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream("gzip"))).text());
+  }
+  // Kommunenummer for UTM33-punktet; for punkt i sjø brukes nærmeste kommune. null hvis ingen kommuner.
+  function finnKommunenr(nord, ost, kommuner) {
+    const x = ost / 10, y = nord / 10;
+    const ring = r => { let inn = false; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
+      const xi = r[i], yi = r[i + 1], xj = r[j], yj = r[j + 1];
+      if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inn = !inn; } return inn; };
+    for (const k of kommuner) for (const pol of k.p) { let inn = false; pol.forEach(r => { if (ring(r)) inn = !inn; }); if (inn) return String(k.id).padStart(4, "0"); }
+    let best = null, dmin = Infinity;
+    for (const k of kommuner) for (const pol of k.p) for (const r of pol) for (let i = 0; i < r.length; i += 2) {
+      const d = (r[i] - x) ** 2 + (r[i + 1] - y) ** 2; if (d < dmin) { dmin = d; best = k; } }
+    return best ? String(best.id).padStart(4, "0") : null;
+  }
+
+  // ---- telling
+  function parseTerskel(s) {
+    const m = /^\s*(\d+(?:[.,]\d+)?)\s*mm\s*\/\s*(\d+)?\s*h\s*$/i.exec(String(s ?? ""));
+    return m ? { mm: parseFloat(m[1].replace(",", ".")), timer: m[2] ? parseInt(m[2], 10) : 1 } : null;
+  }
+
+  function metAar(p) {
+    let m = /(\d{4})-\d{2}-\d{2}T/.exec(p.title || "");
+    if (m) return +m[1];
+    m = /\.(20\d{2})\d{10}(?:\.|$)/.exec(p.id || "");          // 14 sifre: ÅÅÅÅMMDDttmmss
+    if (m) return +m[1];
+    m = /\.(\d{2})\d{10}\./.exec(p.id || "");                  // 12 sifre: ÅÅMMDDttmmss
+    return m ? 2000 + +m[1] : null;
+  }
+
+  function tellMet(features, lonlat) {
+    const sett = new Set(), perAar = {}, terskler = new Map();
+    for (const f of features || []) {
+      const p = f.properties || {};
+      if ((p.event !== "rain" && p.event !== "rainFlood") || !p.id || sett.has(p.id)) continue;
+      const niv = NIVAA[parseInt(p.awareness_level, 10)];
+      if (!niv || !punktIPolygon(lonlat, f.geometry)) continue;
+      const aar = metAar(p);
+      if (aar == null) continue;
+      sett.add(p.id);
+      const o = perAar[aar] || (perAar[aar] = { rain: tomNivaa(), rainFlood: tomNivaa() });
+      o[p.event][niv]++;
+      const t = parseTerskel(p.triggerLevel);
+      if (t) {
+        const nk = `${p.event}|${niv}|${t.mm}|${t.timer}`;
+        const e = terskler.get(nk) || { event: p.event, nivaa: niv, mm: t.mm, timer: t.timer, n: 0 };
+        e.n++; terskler.set(nk, e);
+      }
+    }
+    return { perAar, terskler: [...terskler.values()].sort((a, b) => a.event.localeCompare(b.event) || a.mm - b.mm || a.timer - b.timer || a.nivaa.localeCompare(b.nivaa)), fra: MET_FRA };
+  }
+
+  // Døgn med ActivityLevel 2, 3 og 4 per kalenderår (ett nivå per døgn: det høyeste).
+  function tellJordskred(varsler) {
+    const perDag = new Map();
+    for (const v of varsler || []) {
+      const niv = parseInt(v.ActivityLevel, 10), d = dato(v.ValidFrom);
+      if (!(niv >= 1)) continue;
+      perDag.set(d, Math.max(perDag.get(d) || 0, niv));
+    }
+    const perAar = {};
+    for (const [d, niv] of perDag) {
+      const o = perAar[+d.slice(0, 4)] || (perAar[+d.slice(0, 4)] = { 2: 0, 3: 0, 4: 0 });
+      if (niv >= 2 && niv <= 4) o[niv]++;
+    }
+    return { perAar };
+  }
+
+  // Døgn med faregrad 4 eller 5 og minst ett problem som er naturlig utløst (AvalTriggerSimpleId 22), per vinter (slutt-år).
+  function tellSnoskred(detaljer) {
+    const dager = new Set(), perVinter = {};
+    let totalt = 0;
+    for (const d of detaljer || []) {
+      if (!["4", "5"].includes(String(d.DangerLevel))) continue;
+      if (!(d.AvalancheProblems || []).some(p => p.AvalTriggerSimpleId === 22)) continue;
+      const dag = dato(d.ValidFrom);
+      if (dager.has(dag)) continue;                           // flere regioner samme døgn teller én gang
+      dager.add(dag);
+      const aar = +dag.slice(0, 4), vinter = +dag.slice(5, 7) >= 9 ? aar + 1 : aar;
+      perVinter[vinter] = (perVinter[vinter] || 0) + 1; totalt++;
+    }
+    return { perVinter, totalt };
+  }
+
+  function regionerForKommune(kommunenr) {
+    const kart = (typeof module !== "undefined" && module.exports) ? require("./data/snoskredregioner.json") : (root.AVK2_SNOREG || {});
+    return (kart[String(kommunenr).padStart(4, "0")] || []).slice();
+  }
+
+  // ---- nettverk
+  class HttpFeil extends Error { constructor(status, url) { super(`HTTP ${status}`); this.name = "HttpFeil"; this.status = status; this.url = url; } }
+  const sov = ms => new Promise(r => setTimeout(r, ms));
+
+  async function hentJson(hent, url, { forsok = 3, vent = 400 } = {}) {
+    let feil;
+    for (let k = 0; k < forsok; k++) {
+      if (k) await sov(vent * k);
+      const ac = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const t = setTimeout(() => ac && ac.abort(), HENT_MED_TIDSAVBRUDD_MS);
+      try {
+        const r = await hent(url, ac ? { signal: ac.signal } : undefined);
+        if (!r.ok) throw new HttpFeil(r.status, url);
+        return await r.json();
+      } catch (e) { feil = e; } finally { clearTimeout(t); }
+    }
+    throw feil;
+  }
+
+  async function parallelt(oppgaver, grense, fn) {
+    let i = 0;
+    const lop = async () => { while (i < oppgaver.length) { const o = oppgaver[i++]; await fn(o); } };
+    await Promise.all(Array.from({ length: Math.min(grense, oppgaver.length) }, lop));
+  }
+
+  const pad = n => String(n).padStart(2, "0");
+  const iDag = na => `${na.getFullYear()}-${pad(na.getMonth() + 1)}-${pad(na.getDate())}`;
+
+  async function hentJord(kommunenr, hent, na, valg) {
+    const aar = []; for (let y = JORD_FRA_AAR; y <= na.getFullYear(); y++) aar.push(y);
+    const alle = [];
+    await parallelt(aar, 3, async y => {
+      const til = y === na.getFullYear() ? iDag(na) : `${y}-12-31`;
+      const d = await hentJson(hent, `${NVE_JORD}/${encodeURIComponent(+kommunenr)}/1/${y}-01-01/${til}`, valg);
+      if (!Array.isArray(d)) throw new Error("Uventet svar fra NVE (jordskredvarsel)");
+      alle.push(...d);
+    });
+    return tellJordskred(alle);
+  }
+
+  async function hentSno(regioner, hent, na, valg) {
+    const sesonger = [], sisteVinter = na.getMonth() >= 8 ? na.getFullYear() + 1 : na.getFullYear();
+    for (const r of regioner) for (let v = SNO_FRA_VINTER; v <= sisteVinter; v++) sesonger.push({ r, v });
+    const alle = [], manglende = [];
+    await parallelt(sesonger, 3, async ({ r, v }) => {
+      const til = v === sisteVinter && iDag(na) < `${v}-08-31` ? iDag(na) : `${v}-08-31`;
+      try {
+        const d = await hentJson(hent, `${NVE_SNO}/${r}/1/${v - 1}-09-01/${til}`, valg);
+        if (!Array.isArray(d)) throw new Error("Uventet svar fra NVE (snøskredvarsel)");
+        alle.push(...d);
+      } catch (e) {
+        // NVE svarer 500 for sesonger før regionen fantes; det er manglende data, ikke nettverksfeil.
+        if (e instanceof HttpFeil && e.status === 500) manglende.push(`${r}:${v - 1}/${String(v).slice(2)}`); else throw e;
+      }
+    });
+    return { ...tellSnoskred(alle), utenforRegion: false, manglende: manglende.sort() };
+  }
+
+  async function hentMet(lonlat, hent, na, valg, fremdrift) {
+    const perioder = [];
+    let [y, m] = MET_FRA.split("-").map(Number);
+    while (y < na.getFullYear() || (y === na.getFullYear() && m < na.getMonth() + 1)) { perioder.push(`${y}-${pad(m)}`); if (++m > 12) { m = 1; y++; } }
+    const treff = []; let ferdig = 0, avbrutt = false;
+    await parallelt(perioder, 4, async p => {
+      if (avbrutt) return;
+      try {
+        const d = await hentJson(hent, MET_ARKIV + p, valg);
+        for (const f of (d && d.features) || []) if (f.properties && (f.properties.event === "rain" || f.properties.event === "rainFlood") && punktIPolygon(lonlat, f.geometry)) treff.push(f);
+      } catch (e) { avbrutt = true; throw e; }
+      if (fremdrift) fremdrift({ kilde: "met", ferdig: ++ferdig, totalt: perioder.length });
+    });
+    return tellMet(treff, lonlat);
+  }
+
+  // skredtyper styrer hva som hentes: jord (NVE) og met for jord og sørpe, sno (NVE) for sno og sørpe.
+  async function hentVarsler({ kommunenr, lonlat, skredtyper = [], hent = (u, o) => fetch(u, o), fremdrift, na = new Date(), forsok = 3, vent = 400 } = {}) {
+    const har = t => skredtyper.includes(t), valg = { forsok, vent };
+    const ut = { feil: {} };
+    const jobber = [];
+    const kjor = (kilde, f) => jobber.push(f().then(r => { ut[kilde] = r; }, e => { ut.feil[kilde] = (e && e.message) || String(e); }));
+    if (har("jord") || har("sorpe")) {
+      kjor("jord", () => hentJord(kommunenr, hent, na, valg));
+      kjor("met", () => hentMet(lonlat, hent, na, valg, fremdrift));
+    }
+    if (har("sno") || har("sorpe")) {
+      const regioner = regionerForKommune(kommunenr);
+      if (!regioner.length) ut.sno = { perVinter: {}, totalt: 0, utenforRegion: true };
+      else kjor("sno", () => hentSno(regioner, hent, na, valg));
+    }
+    await Promise.all(jobber);
+    return ut;
+  }
+
+  const api = { utm33TilLonLat, punktIPolygon, parseTerskel, tellMet, tellJordskred, tellSnoskred, regionerForKommune, hentVarsler, lastKommuner, finnKommunenr };
+  if (typeof module !== "undefined" && module.exports) module.exports = api; else root.AVKVarsler = api;
+})(typeof self !== "undefined" ? self : this);
