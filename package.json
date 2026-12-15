@@ -1,3 +1,3 @@
 {
-  "scripts": {"test": "node --test v2/test/"}
+  "scripts": {"test": "node --test \"v2/test/*.test.js\""}
 }
