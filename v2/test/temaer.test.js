@@ -1,0 +1,232 @@
+const test = require("node:test");
+const assert = require("node:assert");
+const fs = require("node:fs");
+const path = require("node:path");
+const zlib = require("node:zlib");
+const Tm = require("../src/temaer.js");
+const T = require("../src/tilstand.js");
+const motor = require("../src/motor.js");
+const V = require("../src/varsler.js");
+
+const IDER = ["nysno3", "snodybde", "vind", "doegnnedbor", "terskel", "korttid", "vannpaasno", "nysnoregn", "aarstid", "regionale", "varsler", "frysetine", "hendelser", "framtid"];
+
+// ---- testdata: MET-punktserie for testcellen (qtt/qsw) og testpunktet fra versjon 1 (NVE, med vind)
+function lastMet() {
+  const d = JSON.parse(fs.readFileSync(path.join(__dirname, "fikstur", "met_testcelle.json"), "utf8"));
+  const serier = {};
+  for (const [k, a] of Object.entries(d.serier)) serier[k] = Float32Array.from(a, v => (v === null ? NaN : v));
+  const celle = { di: 0, dj: 0, alt: d.alt, serier };
+  return { t0: Date.UTC(1958, 0, 1), dager: d.dager, ci: d.ci, cj: d.cj, radius: 0, celler: [celle], punkt: celle };
+}
+const MET = lastMet();
+const AVK2_TESTPUNKT = JSON.parse(fs.readFileSync("/home/user/av-klima/web/data/testpunkt.json", "utf8"));
+const MOTOR = motor.analyser(AVK2_TESTPUNKT.themes);
+const KSS = JSON.parse(zlib.gunzipSync(fs.readFileSync("/home/user/av-klima/web/kss/kss.json.gz")).toString("utf8"));
+const KOMM = JSON.parse(zlib.gunzipSync(fs.readFileSync("/home/user/av-klima/web/kss/kommuner.json.gz")).toString("utf8"));
+const KOMMUNENR = V.finnKommunenr(6870000, 262000, KOMM);
+
+const VARSLER = {
+  feil: {},
+  jord: { perAar: { 2019: { 2: 4, 3: 1, 4: 0 }, 2020: { 2: 6, 3: 0, 4: 0 } }, manglende: ["2015", "2016-03-02"] },
+  met: { perAar: { 2020: { rain: { gul: 2, oransje: 1, rod: 0 }, rainFlood: { gul: 1, oransje: 0, rod: 0 } } },
+    terskler: [{ event: "rain", nivaa: "gul", mm: 60, timer: 24, n: 14 }, { event: "rain", nivaa: "oransje", mm: 90, timer: 24, n: 1 }], fra: "2019-01", manglende: [] },
+  sno: { perVinter: { 2020: 3, 2023: 1 }, totalt: 4, manglende: ["3015:2012/13", "3015:2013/14"], utenforRegion: false },
+};
+const NA = new Date(2026, 11, 15);
+
+function prosjekt(skredtyper = ["sno", "sorpe", "jord", "stein"]) {
+  let p = T.nyttProsjekt({ navn: "Test", nord: 6870000, ost: 262000 });
+  p = T.oppdater(p, "skredtyper", skredtyper);
+  p = T.oppdater(p, "krav", { kilde: "TEK17", klasse: "S2", T: 1000 });
+  p = T.oppdater(p, "losne.hFra", 800);
+  p = T.oppdater(p, "losne.hTil", 1100);
+  p = T.oppdater(p, "losne.celler", [{ i: MET.ci, j: MET.cj }]);
+  p = T.oppdater(p, "temaer.korttid", { felt: { ivfMm: 25.4, varighetTimer: 3, T: 200, stasjon: "Testby" } });
+  p = T.oppdater(p, "temaer.hendelser", { liste: [{ dato: "2020-02-10", merk: "Testskred" }, { dato: "1958-01-02" }] });
+  return p;
+}
+const ctx = (over = {}) => Object.assign({ met: MET, varsler: VARSLER, prosjekt: prosjekt(), motorRes: MOTOR,
+  klimaprofil: Tm.klimaprofilFor(KSS, KOMMUNENR), kommunenr: KOMMUNENR, na: NA }, over);
+
+const tekstAv = r => JSON.stringify({ fakta: r.fakta, tabeller: r.tabeller });
+function sjekkResultat(id, r) {
+  assert.ok(Array.isArray(r.fakta) && r.fakta.length > 0, `${id}: fakta`);
+  assert.deepStrictEqual(Tm.sjekkFakta(r.fakta), [], `${id}: faktaregelen`);
+  assert.ok(r.kilder.some(k => /^https:\/\//.test(k.url)), `${id}: kilde med https`);
+  assert.ok(r.kilder.every(k => /^https:\/\//.test(k.url) && k.tekst), `${id}: alle kilder har https-lenke og tekst`);
+  const s = tekstAv(r);
+  const feil = /undefined|NaN|[[,:]null[,\]}]/;
+  assert.ok(!feil.test(s), `${id}: ingen undefined/NaN/null i tekst eller tabeller: ${s.match(/.{0,60}(undefined|NaN|[[,:]null[,\]}]).{0,20}/)}`);
+  for (const t of r.tabeller) {
+    assert.ok(t.tittel && Array.isArray(t.kolonner) && Array.isArray(t.rader), `${id}: tabellform`);
+    for (const rad of t.rader) assert.strictEqual(rad.length, t.kolonner.length, `${id}: radlengde i «${t.tittel}»`);
+  }
+  for (const f of r.figurer) assert.ok(f.id && Array.isArray(f.data) && f.layout, `${id}: figurform`);
+  assert.ok(!/undefined|NaN/.test(JSON.stringify(r.figurer.map(f => f.layout))), `${id}: ingen undefined/NaN i figurtekst`);
+}
+
+test("REGISTER har 14 temaer med id-ene i spec-rekkefølge", () => {
+  assert.deepStrictEqual(Tm.REGISTER.map(t => t.id), IDER);
+  for (const t of Tm.REGISTER) {
+    assert.ok(t.tittel && t.skredtyper && Array.isArray(t.krever), t.id);
+    for (const v of Object.values(t.skredtyper)) assert.ok(v === "std" || v === "valg", t.id);
+    if (t.forventning) assert.ok(["valg", "tall", "tekst"].includes(t.forventning.type) && t.forventning.sporsmaal, t.id);
+  }
+  assert.strictEqual(Tm.temaFor("terskel").id, "terskel");
+  assert.throws(() => Tm.temaFor("finnes-ikke"));
+});
+
+test("forventningsspørsmål som i spec kap. 6", () => {
+  const q = id => Tm.temaFor(id).forventning && Tm.temaFor(id).forventning.sporsmaal;
+  assert.strictEqual(q("nysno3"), "Hvor mange cm 3-døgns nysnø venter du for T år?");
+  assert.strictEqual(q("snodybde"), "Når starter og slutter snøsesongen her?");
+  assert.strictEqual(q("vind"), "Fra hvilken retning tror du snøfallet kommer?");
+  assert.strictEqual(q("doegnnedbor"), "Hvor mange mm på ett døgn venter du for T år?");
+  assert.strictEqual(q("terskel"), "Hvor mange døgn per år tror du overstiger terskelen?");
+  assert.strictEqual(q("vannpaasno"), "Kommer de største hendelsene med regn eller med smelting?");
+  assert.strictEqual(q("aarstid"), "I hvilke måneder venter du de største hendelsene?");
+  assert.strictEqual(q("regionale"), "Fanger cellen opp hendelsene?");
+  assert.strictEqual(q("varsler"), "Hvor ofte tror du det har vært varslet her?");
+  assert.strictEqual(q("frysetine"), "Hvor mange nullgradspasseringer venter du per år?");
+  assert.strictEqual(q("framtid"), "Hvilken endring tror du betyr mest for denne skredtypen her?");
+  for (const id of ["korttid", "nysnoregn", "hendelser"]) assert.strictEqual(Tm.temaFor(id).forventning, null);
+});
+
+test("aktiveTemaer med jord gir de seks standardtemaene", () => {
+  const p = T.oppdater(T.nyttProsjekt({ nord: 1, ost: 1 }), "skredtyper", ["jord"]);
+  assert.deepStrictEqual(T.aktiveTemaer(p, Tm.REGISTER), ["doegnnedbor", "terskel", "korttid", "aarstid", "varsler", "framtid"]);
+  const s = T.oppdater(p, "skredtyper", ["sno"]);
+  assert.deepStrictEqual(T.aktiveTemaer(s, Tm.REGISTER), ["nysno3", "snodybde", "vind", "varsler", "framtid"]);
+  const st = T.oppdater(p, "skredtyper", ["stein"]);
+  assert.deepStrictEqual(T.aktiveTemaer(st, Tm.REGISTER), ["frysetine", "framtid"]);
+});
+
+test("sjekkFakta: forbudte ord og dominerende/kritisk uten tall eller kilde", () => {
+  assert.strictEqual(Tm.sjekkFakta(["Dominerende vindretning er SØ."]).length, 1);
+  assert.strictEqual(Tm.sjekkFakta(["Dominerende vindretning ved snøfall er SØ (31 % av døgn med nysnø)."]).length, 0);
+  assert.strictEqual(Tm.sjekkFakta(["Cellen er representativ."]).length, 1);
+  assert.strictEqual(Tm.sjekkFakta(["Kritisk døgnnedbør er høy."]).length, 1);
+  assert.strictEqual(Tm.sjekkFakta(["Kritisk døgnnedbør etter Sandersen mfl. (1996) er 96 mm."]).length, 0);
+  for (const s of ["Verdien er tilstrekkelig.", "Vi anbefaler dette.", "Dette bør vurderes.", "Det viktigste er snø.", "En betydelig økning."])
+    assert.strictEqual(Tm.sjekkFakta([s]).length, 1, s);
+  assert.strictEqual(Tm.sjekkFakta(["Børsen er stengt.", "Snødybden er 50 cm."]).length, 0);
+});
+
+for (const id of IDER) {
+  test(`byggTema(${id}) på testdata: fakta, kilder, ingen NaN`, () => {
+    const r = Tm.byggTema(id, ctx());
+    sjekkResultat(id, r);
+    const t = Tm.temaFor(id);
+    if (t.sammenlign) {
+      const s = t.sammenlign(t.forventning.type === "tall" ? 42 : t.forventning.type === "valg" ? t.forventning.valg[0] : "Tidlig", r);
+      assert.ok(/^Forventning før analysen: /.test(s) && !/undefined|NaN/.test(s), `${id}: sammenlign «${s}»`);
+      assert.deepStrictEqual(Tm.sjekkFakta([s]), []);
+    }
+  });
+}
+
+test("figurer finnes for temaene med beregnede data", () => {
+  for (const id of IDER.filter(x => x !== "korttid")) assert.ok(Tm.byggTema(id, ctx()).figurer.length > 0, id);
+});
+
+test("terskel oppgir kilde og verdi for METs gule nivå og Sandersen", () => {
+  const r = Tm.byggTema("terskel", ctx());
+  assert.ok(r.fakta.includes("Terskel 60 mm/24 t (METs gule nivå for regn i området, 14 varsler 2019–2026)."), r.fakta.join("\n"));
+  assert.ok(r.fakta.some(f => /^Kritisk døgnnedbør etter Sandersen mfl\. \(1996\), 8 % av årsnormal .* er \d+ mm\.$/.test(f)));
+  assert.ok(!r.fakta.some(f => /90 mm/.test(f) && /^Terskel/.test(f)), "oransje terskel brukes ikke som gul");
+});
+
+test("varselkilde med feil: byggTema kaster ikke og sier at varslene ikke kunne hentes", () => {
+  const v = { feil: { met: "HTTP 500", jord: "nett" }, sno: VARSLER.sno };
+  const r = Tm.byggTema("varsler", ctx({ varsler: v }));
+  sjekkResultat("varsler", r);
+  assert.ok(r.fakta.includes("Varsler fra MET (regn og styrtregn) kunne ikke hentes."));
+  assert.ok(r.fakta.includes("Varsler fra NVE (jordskred) kunne ikke hentes."));
+  const t = Tm.byggTema("terskel", ctx({ varsler: v }));
+  sjekkResultat("terskel", t);
+  assert.ok(t.fakta.includes("Varsler fra MET kunne ikke hentes."));
+});
+
+test("varsler: utenfor snøskredregion, sammenslåing av regioner og vintre med data", () => {
+  const p = prosjekt(["sno"]);
+  const u = Tm.byggTema("varsler", ctx({ prosjekt: p, varsler: { feil: {}, sno: { perVinter: {}, totalt: 0, utenforRegion: true } } }));
+  assert.ok(u.fakta.some(f => /^Ingen snøskredvarsling for området\./.test(f)));
+  const r = Tm.byggTema("varsler", ctx({ prosjekt: p }));
+  assert.ok(r.fakta.some(f => /telles én gang selv om flere varslingsregioner/.test(f)));
+  assert.ok(r.fakta.includes("NVE svarte ikke for disse vintrene og varslingsregionene: 2012/13 (region 3015), 2013/14 (region 3015)."), r.fakta.join("\n"));
+  assert.ok(r.fakta.some(f => /^I alt 4 døgn\. Vintre der alle varslingsregionene har data: 2014\/15, .*2026\/27\.$/.test(f)), r.fakta.join("\n"));
+  assert.ok(!r.fakta.some(f => /jordskred/.test(f)), "bare snøskred når bare sno er valgt");
+});
+
+test("nysnø fulgt av regn og vann på snø oppgir parametrene", () => {
+  const n = Tm.byggTema("nysnoregn", ctx()).fakta.join(" ");
+  for (const s of ["20 mm", "10 mm", "3 døgn", "tg > 0 °C", "første døgn som oppfyller kriteriet"]) assert.ok(n.includes(s), s);
+  const v = Tm.byggTema("vannpaasno", ctx()).fakta.join(" ");
+  assert.ok(/I \d+ av \d+ vinterår er årsmaks for 3 døgn 0 mm, det vil si ingen døgn med sd ≥ 5 cm/.test(v), v);
+  assert.ok(v.includes("sluttdatoen"));
+  const a = Tm.byggTema("aarstid", ctx()).fakta.join(" ");
+  assert.ok(a.includes("sluttdato for 3-døgnsperioden"));
+});
+
+test("aarsnormal som ikke kan beregnes gir tekst, ikke NaN", () => {
+  // serie som slutter 1990: ingen år i normalperioden
+  const kort = Object.assign({}, MET, { dager: 33 * 365 + 8 });
+  const s = {}; for (const [k, a] of Object.entries(MET.punkt.serier)) s[k] = a.slice(0, kort.dager);
+  const c = { di: 0, dj: 0, alt: MET.punkt.alt, serier: s };
+  Object.assign(kort, { punkt: c, celler: [c] });
+  for (const id of ["terskel", "doegnnedbor"]) {
+    const r = Tm.byggTema(id, ctx({ met: kort }));
+    sjekkResultat(id, r);
+    assert.ok(r.fakta.some(f => /kan ikke beregnes/.test(f)), id);
+  }
+});
+
+test("regionale viser bare 1979, 1981 og 2010 og bare når de finnes", () => {
+  const r = Tm.byggTema("regionale", ctx());
+  const tab = r.tabeller[0];
+  assert.deepStrictEqual(tab.rader.map(x => x[0]), ["1978/79", "1980/81", "2009/10"]);
+  const kort = Object.assign({}, MET, { dager: 24 * 365 + 6 });   // 1958–1981
+  const s = {}; for (const [k, a] of Object.entries(MET.punkt.serier)) s[k] = a.slice(0, kort.dager);
+  const c = { di: 0, dj: 0, alt: MET.punkt.alt, serier: s };
+  Object.assign(kort, { punkt: c, celler: [c] });
+  const k = Tm.byggTema("regionale", ctx({ met: kort }));
+  sjekkResultat("regionale", k);
+  assert.deepStrictEqual(k.tabeller[0].rader.map(x => x[0]), ["1978/79", "1980/81"]);
+  assert.ok(k.fakta.some(f => /2009\/10 finnes ikke i serien/.test(f)));
+});
+
+test("korttid gjentar verdiene og lenker til IVF-kurvene", () => {
+  const r = Tm.byggTema("korttid", ctx());
+  assert.ok(r.fakta.some(f => f.includes("25,4 mm på 3 t for returperiode 200 år, stasjon Testby")));
+  assert.ok(r.kilder.some(k => k.url === "https://klimaservicesenter.no/kss/vrf"));
+  const tom = Tm.byggTema("korttid", ctx({ prosjekt: T.nyttProsjekt({ nord: 1, ost: 1 }) }));
+  assert.ok(tom.fakta.includes("IVF-verdi er ikke lagt inn."));
+});
+
+test("framtid: klimaprofil, og Jaedicke mfl. (2022) bare med sorpe", () => {
+  const med = Tm.byggTema("framtid", ctx());
+  assert.ok(med.kilder.some(k => /Jaedicke/.test(k.tekst)));
+  assert.ok(med.fakta.some(f => /Jaedicke mfl\. \(2022\), tabell 2-1/.test(f)));
+  assert.ok(med.fakta.some(f => /^Klimaprofilen for .+ kommune/.test(f)));
+  const uten = Tm.byggTema("framtid", ctx({ prosjekt: prosjekt(["jord"]) }));
+  assert.ok(!uten.kilder.some(k => /Jaedicke/.test(k.tekst)));
+  const ingen = Tm.byggTema("framtid", ctx({ klimaprofil: null }));
+  sjekkResultat("framtid", ingen);
+});
+
+test("temaer uten data kaster ikke", () => {
+  for (const id of IDER) {
+    const r = Tm.byggTema(id, { prosjekt: prosjekt() });
+    assert.ok(r.fakta.length > 0, id);
+    assert.deepStrictEqual(Tm.sjekkFakta(r.fakta), [], id);
+    assert.ok(r.kilder.some(k => /^https:\/\//.test(k.url)), id);
+  }
+});
+
+test("flere valgte celler gir døgnsnitt og oppgir det", () => {
+  const c2 = { di: 1, dj: 0, alt: 1000, serier: MET.punkt.serier };
+  const met = Object.assign({}, MET, { celler: [MET.punkt, c2] });
+  const p = T.oppdater(prosjekt(), "losne.celler", [{ i: MET.ci, j: MET.cj }, { i: MET.ci + 1, j: MET.cj }]);
+  const r = Tm.byggTema("frysetine", ctx({ met, prosjekt: p }));
+  assert.ok(r.fakta[0].startsWith("Seriene er døgnsnitt av de 2 valgte cellene"), r.fakta[0]);
+});
