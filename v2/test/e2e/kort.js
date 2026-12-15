@@ -264,6 +264,7 @@ const statuslinje = p => p.innerText('#statuslinje');
   });
   assert.deepStrictEqual(mangler, []);
   assert.ok(await p.locator('#kilder a[href*="veiledere.nve.no"]').count() === 1, 'hver kilde skal stå én gang');
+  assert.strictEqual(await p.locator('#kilder a[href="https://www.kartverket.no/"]').count(), 1, 'Kartverket (bakgrunnskartet) står i kildelisten');
 
   // ---------- verktøyets tekst i kortene er fakta
   const brudd = await p.evaluate(s => AVKTemaer.sjekkFakta(s), setninger(await p.innerText('#temaer')));

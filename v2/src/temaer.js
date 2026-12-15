@@ -43,6 +43,7 @@
 
   // ---------------------------------------------------------------- kilder (alle med direkte https-lenke)
   const KILDE = {
+    kartverket: { tekst: "Kartverket. Topografisk norgeskart (WMS-tjenesten topo, wms.geonorge.no), brukt som bakgrunnskart i verktøyet. Lisens CC BY 4.0.", url: "https://www.kartverket.no/" },
     senorge: { tekst: "MET Norge. seNorge_2018 (nedbør og temperatur) og seNorge_snow (snø, vanntilførsel og snøsmelting), thredds.met.no. Lisens CC BY 4.0.", url: "https://thredds.met.no/thredds/catalog/senorge/catalog.html" },
     lussana: { tekst: "Lussana, C., Tveito, O. E., Dobler, A. og Tunheim, K. (2019). seNorge_2018, daily precipitation and temperature datasets over Norway. Earth System Science Data, 11, 1531–1551.", url: "https://doi.org/10.5194/essd-11-1531-2019" },
     veileder: { tekst: "NVE. Utredning av sikkerhet mot skred i bratt terreng. Digital veileder, veiledere.nve.no.", url: "https://veiledere.nve.no/utredning-av-sikkerhet-mot-skred-i-bratt-terreng/" },

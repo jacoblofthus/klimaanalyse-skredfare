@@ -94,6 +94,8 @@ async function felles(page, d, navn) {
   assert.match(d.xml, /<w:hyperlink [^>]*r:id="[^"]+"/, `${navn}: kildene er lenker`);
   assert.match(d.rels, /Target="https:\/\/veiledere\.nve\.no\/[^"]*" TargetMode="External"/, `${navn}: lenke til veiledere.nve.no`);
   assert.match(d.tekst, /veiledere\.nve\.no/);
+  assert.match(d.rels, /Target="https:\/\/www\.kartverket\.no\/" TargetMode="External"/, `${navn}: lenke til Kartverket (bakgrunnskartet)`);
+  assert.match(d.tekst, /Kartverket\. Topografisk norgeskart/, `${navn}: Kartverket i kildelisten`);
   // starttrinnene som fakta
   for (const s of ['Punkt (UTM33, EUREF89): N 6 870 000, Ø 262 000.', 'Skredtyper: snøskred, jord- og flomskred.',
     'Sikkerhetskrav: N200 ÅDT 500–3999, T = 50 år.', 'Høyde på løsneområdet: 700–900 moh.', 'Forventning før analysen: midt i spennet.',

@@ -432,6 +432,7 @@
       try { k = Tem.byggTema(id, { prosjekt: p, na: new Date() }).kilder; } catch (e) {}
       for (const x of k) if (!sett.has(x.url + x.tekst)) { sett.add(x.url + x.tekst); liste.push(x); }
     }
+    liste.push(Tem.KILDE.kartverket);                        // kartet brukes alltid (punkt og cellevalg)
     $("kildeliste").innerHTML = liste.map(kildeHtml).join("");
   }
 

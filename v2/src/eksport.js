@@ -126,6 +126,7 @@
     if (p.krav) ut.push(p.krav.kilde === "TEK17" ? K.tek17 : K.n200);
     if (G && G.spenn && G.spenn.length) ut.push(K.senorge);
     if (p.skredtyper.includes("jord")) ut.push(K.nve11);
+    ut.push(K.kartverket);                                   // kartet brukes alltid (punkt og cellevalg)
     return ut;
   }
 

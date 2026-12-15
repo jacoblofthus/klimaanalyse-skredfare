@@ -317,3 +317,8 @@ test("nysno3 og vind sier hvilke celler motorRes er beregnet fra (punktets celle
   assert.match(Tm.byggTema("vind", ctx({ met: met2, prosjekt: to })).fakta[0], /døgnsnitt av de 2 valgte cellene/);
   for (const r of [r2, Tm.byggTema("vind", ctx({ met: met2, prosjekt: to }))]) assert.deepStrictEqual(Tm.sjekkFakta(r.fakta), []);
 });
+
+test("Kartverket (bakgrunnskartet) finnes som kilde med https-lenke", () => {
+  assert.match(Tm.KILDE.kartverket.url, /^https:\/\//);
+  assert.match(Tm.KILDE.kartverket.tekst, /^Kartverket\./);
+});
