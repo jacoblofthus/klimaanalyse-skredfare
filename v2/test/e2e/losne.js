@@ -98,6 +98,11 @@ const setninger = t => t.split(/\n|(?<=\.)\s+/).map(s => s.trim()).filter(Boolea
   await klikkCelle(p, -1, 2);
   await klikkCelle(p, 2, 2);
   await klikkCelle(p, 2, 2);
+  // Ruling 16: cellevalget er begrenset til 7 × 7 celler; grensen står i hjelpeteksten og i meldingen ved klikk utenfor
+  const GRENSE = 'Celler kan velges innenfor 3 km fra punktet (7 × 7 celler). Flytt punktet hvis løsneområdet ligger lenger unna.';
+  assert.ok((await p.innerText('#kart3-hjelp')).includes(GRENSE), 'hjelpeteksten nevner grensen');
+  await klikkCelle(p, 4, 0);
+  assert.strictEqual(await p.innerText('#kart3-melding'), GRENSE, 'melding ved klikk utenfor 7 × 7 celler');
   const celler = await p.evaluate(() => AVKApp.prosjekt().losne.celler);
   assert.strictEqual(celler.length, 2, 'to celler skal være valgt: ' + JSON.stringify(celler));
   assert.deepStrictEqual(celler, [{ i: 262, j: 6869 }, { i: 260, j: 6871 }]);

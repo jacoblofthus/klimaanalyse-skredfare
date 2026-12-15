@@ -388,6 +388,8 @@
   // ---------- starttrinn 3: løsneområde
   // Forventning om spennet først, så spenntabell og raster, så cellevalg i kartet. Celler lagres som {i, j} = (ci, cj).
   const VINDU = 3;                                                  // 7 × 7 km rundt punktets celle, som MET-hentingen
+  // Ruling 16: cellevalget er begrenset til vinduet som MET-hentingen dekker.
+  const CELLEGRENSE = `Celler kan velges innenfor ${VINDU} km fra punktet (${2 * VINDU + 1} × ${2 * VINDU + 1} celler). Flytt punktet hvis løsneområdet ligger lenger unna.`;
   const celleAv = (nord, ost) => [Math.ceil(ost / 1000) - 1, Math.ceil(nord / 1000) - 1];
   const SKALA = ["#f7fbff", "#deebf7", "#c6dbef", "#9ecae1", "#6baed6", "#4292c6", "#2171b5", "#08519c", "#08306b"];
   const fargeAv = t => { const k = Math.max(0, Math.min(1, t)) * (SKALA.length - 1), i = Math.floor(k), f = k - i;
@@ -479,7 +481,7 @@
     const c = cellePaa(latlng);
     if (!c) return;
     if (!S.spennVist) { kart3Melding("Svar på spørsmålet om spennet og trykk «Vis spennet» før du velger celler."); return; }
-    if (Math.abs(c.di) > VINDU || Math.abs(c.dj) > VINDU) { kart3Melding(`Celler kan velges innenfor ${2 * VINDU + 1} × ${2 * VINDU + 1} km rundt punktets celle, der klimadata hentes.`); return; }
+    if (Math.abs(c.di) > VINDU || Math.abs(c.dj) > VINDU) { kart3Melding(CELLEGRENSE); return; }
     if (!S.R || !rasterCelle(S.R, c.i, c.j)) { kart3Melding("Cellen har ikke data (sjø eller utenfor Norge)."); return; }
     kart3Melding("");
     const liste = S.p.losne.celler, k = liste.findIndex(x => x.i === c.i && x.j === c.j);
@@ -634,7 +636,7 @@
     $("vis-spenn").disabled = !l.forventningSpenn || S.spennVist;
     $("vis-spenn-hjelp").textContent = S.spennVist ? "Spennet vises under kartet. Klikk på celler i kartet for å velge dem." : l.forventningSpenn ? "Trykk for å se spennet og fargene i kartet." : "Svar på spørsmålet før spennet vises.";
     $("kart3-hjelp").textContent = S.spennVist
-      ? `Klikk på en celle for å velge eller fjerne den. Valgte celler har tykk oransje kant. Den røde ruten er punktets celle. Utsnitt ${2 * VINDU + 1} × ${2 * VINDU + 1} km.`
+      ? `Klikk på en celle for å velge eller fjerne den. Valgte celler har tykk oransje kant. Den røde ruten er punktets celle. ${CELLEGRENSE}`
       : `Den røde ruten er punktets celle. Rutenettet viser ${2 * VINDU + 1} × ${2 * VINDU + 1} km rundt den. Verdier og cellevalg kommer når spennet er vist.`;
     const celler = vinduCeller(S.rpar, Tn), vlg = valgteIVindu(celler);
     tegnKart3(S.rpar, Tn, celler);

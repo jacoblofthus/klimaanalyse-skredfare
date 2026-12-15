@@ -8,10 +8,10 @@ Verktøyet skriver bare fakta
 Teksten verktøyet lager, er tall, kilder og beskrivelse av hva figurene viser. Vurderingen av hva tallene betyr for stedet, er din. Du skriver den selv i feltet «Vurdering» på hvert temakort, og den kommer inn i Word uendret.
 
 Flyten
-1. Prosjekt og skredtyper: velg punkt i kartet eller skriv inn UTM33-koordinater (EUREF89), og velg skredtyper (snøskred, sørpeskred, jord- og flomskred, steinskred).
+1. Prosjekt og skredtyper: velg punkt i kartet eller skriv inn UTM33-koordinater (EUREF89), og velg skredtyper (snøskred, sørpeskred, jord- og flomskred, steinsprang).
 2. Sikkerhetskrav: velg krav, som gir returperioden T.
-3. Løsneområde: svar først på hvor du tror punktets celle ligger i spennet for cellene rundt, og se deretter spennet. Velg celler i kartet, oppgi høydeintervall og begrunn cellevalget. For jord- og flomskred oppgis også areal, helning og nedbørvarighet for nedbørfeltet.
-4. Temakort: når trinn 3 er ferdig, hentes klimadata fra MET og varsler fra NVE og MET. Hvert kort har tre trinn: forventning (du skriver hva du venter), figur og fakta, og din vurdering. Du kan hoppe over forventningen. Flere temaer kan legges til under «Flere temaer».
+3. Løsneområde: svar først på hvor du tror punktets celle ligger i spennet for cellene rundt, og se deretter spennet. Velg celler i kartet, oppgi høydeintervall og begrunn cellevalget. Celler kan velges innenfor 3 km fra punktet (7 × 7 celler, 1 × 1 km), som er området klimadata hentes for. Ligger løsneområdet lenger unna, flytter du punktet i trinn 1; da hentes data på nytt for det nye punktet. For jord- og flomskred oppgis også areal, helning og nedbørvarighet for nedbørfeltet.
+4. Temakort: klimadata fra MET og varsler fra NVE og MET hentes i bakgrunnen fra du går videre fra trinn 1, mens du arbeider med trinn 2 og 3. Når trinn 3 er ferdig, vises temakortene. Endrer du punktet eller skredtypene etter hentingen, sier kortene at dataene er hentet for andre valg, med en knapp som henter data for de nye valgene. Hvert kort har tre trinn: forventning (du skriver hva du venter), figur og fakta, og din vurdering. Du kan hoppe over forventningen. Flere temaer kan legges til under «Flere temaer».
 5. Eksport: «Eksporter kapittel (Word)» lager hele kapittelet. Knappen på hvert kort eksporterer bare det temaet.
 
 Myk sperre
