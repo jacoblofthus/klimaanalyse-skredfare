@@ -43,7 +43,7 @@
   function motorRes(met, p) {
     if (!met || !K || !K.analyser) return null;
     const filer = vindFiler(p);
-    const nokkel = JSON.stringify([p.nord, p.ost, p.navn, p.losne.celler, VIND.map(t => filer[t] ? `${filer[t].StartDate}:${filer[t].Data.length}` : "")]);
+    const nokkel = JSON.stringify([p.nord, p.ost, p.navn, p.losne.celler, VIND.map(t => filer[t] ? `${filer[t].StartDate}:${(filer[t].Data || []).length}` : "")]);
     let m = S.motor.get(met);
     if (!m) S.motor.set(met, m = new Map());
     if (m.has(nokkel)) return m.get(nokkel);
@@ -207,8 +207,10 @@
       if (!VIND.includes(d.Theme)) return `${kilde}: ${d.Theme} er ikke en av vindfilene (${VIND.join(", ")}).`;
       if (d.X !== p.ost || d.Y !== p.nord) return `${kilde}: filen gjelder N ${fmt(d.Y)} Ø ${fmt(d.X)}, ikke punktet N ${fmt(p.nord)} Ø ${fmt(p.ost)}.`;
       if (typeof d.StartDate !== "string" || !/^\d{2}\.\d{2}\.\d{4}/.test(d.StartDate)) return `${kilde}: mangler gyldig StartDate – er dette et svar fra gts.nve.no?`;
-      const ulik = Object.values(vindFiler(p)).find(f => f.Theme !== d.Theme && (f.StartDate.slice(0, 10) !== d.StartDate.slice(0, 10) || f.Data.length !== d.Data.length));
-      if (ulik) return `${kilde}: perioden (fra ${d.StartDate.slice(0, 10)}, ${fmt(d.Data.length)} døgn) er ikke den samme som i filen ${VIND_NAVN[ulik.Theme]} (fra ${ulik.StartDate.slice(0, 10)}, ${fmt(ulik.Data.length)} døgn). Lagre alle vindfilene fra lenkene på nytt.`;
+      // Lagrede filer (fra eldre prosjektfiler) kan mangle StartDate eller Data; da sammenlignes de som tomme.
+      const start = f => String(f.StartDate || "").slice(0, 10), lengde = f => (Array.isArray(f.Data) ? f.Data.length : 0);
+      const ulik = Object.values(vindFiler(p)).find(f => f && f.Theme !== d.Theme && (start(f) !== start(d) || lengde(f) !== lengde(d)));
+      if (ulik) return `${kilde}: perioden (fra ${start(d)}, ${fmt(lengde(d))} døgn) er ikke den samme som i filen ${VIND_NAVN[ulik.Theme] || ulik.Theme} (${start(ulik) ? `fra ${start(ulik)}` : "startdato mangler"}, ${fmt(lengde(ulik))} døgn). Lagre alle vindfilene fra lenkene på nytt.`;
       const ny = Object.assign({}, vindFiler(p), { [d.Theme]: { Theme: d.Theme, StartDate: d.StartDate, NoDataValue: d.NoDataValue, X: d.X, Y: d.Y, Altitude: d.Altitude, Data: d.Data } });
       A.endre({ "temaer.vind.filer": ny });
       return null;

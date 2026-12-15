@@ -305,6 +305,19 @@ const statuslinje = p => p.innerText('#statuslinje');
   assert.strictEqual(await p.locator(hd).count(), 0);
   assert.ok(await p.evaluate(() => AVKApp.prosjekt().temaer.hendelser.vist), 'tilstanden for et fjernet tema skal beholdes');
   assert.match(await statuslinje(p), new RegExp(`^1 av ${n} temaer vurdert`));
+
+  // ---------- prosjektfil med lagret vindfil uten StartDate: ny vindfil gir norsk melding, ikke unntak
+  const utenStart = await p.evaluate(() => { const q = AVKApp.prosjekt(), f = Object.assign({}, q.temaer.vind.filer);
+    f.windDirection10m24h06 = Object.assign({}, f.windDirection10m24h06); delete f.windDirection10m24h06.StartDate;
+    return AVKTilstand.tilJson(AVKTilstand.oppdater(q, 'temaer.vind.filer', f)); });
+  p.once('dialog', d => d.accept());
+  await p.setInputFiles('#pm-fil', { name: 'prosjekt.json', mimeType: 'application/json', buffer: Buffer.from(utenStart) });
+  await p.waitForFunction(() => AVKApp.prosjekt().temaer.vind.filer.windDirection10m24h06.StartDate === undefined, null, { timeout: 15000 });
+  await p.waitForSelector(`${vd} .datakilde textarea.lim`, { timeout: 15000 });
+  await p.fill(`${vd} .datakilde textarea.lim`, JSON.stringify({ Theme: 'rrl', X: 262000, Y: 6870000, StartDate: '01.01.2013 06:00:00', NoDataValue: -9999, Data: [1, 2, 3] }));
+  await p.waitForFunction(s => /startdato mangler/.test(document.querySelector(s + ' .datakilde').innerText), vd, { timeout: 5000 });
+  assert.match(await p.innerText(`${vd} .datakilde`), /er ikke den samme som i filen .+ \(startdato mangler, 4\s?748 døgn\)/);
+  assert.strictEqual(await p.evaluate(() => AVKApp.prosjekt().temaer.vind.filer.rrl.Data.length), 4748);
   await ctx.close();
 
   assert.deepStrictEqual(feil, []);
