@@ -180,6 +180,41 @@
       .filter(r => r.rang > 0);
   }
 
-  const api = { aarsnormal, sandersenTerskel, doegnOverTerskel, storeHendelser, maanedsfordeling, nullgradspasseringer, vannPaaSno, nysnoFulgtAvRegn, rangering };
+
+  // ---------------------------------------------------------------- årsmaksimum og Gumbel (felles for temakort og starttrinn 3)
+  const iso = (t0, i) => new Date(t0 + i * DAG).toISOString().slice(0, 10);
+  // Årsmaks per kalenderår eller vinterår (september–august, sluttår); år med < 360 døgn eller > 2 % manglende utelates.
+  // -> [{aar, verdi, dato}] sortert etter år
+  function aarsmaks(v, t0, { vinter = false } = {}) {
+    const g = new Map();
+    for (let i = 0; i < v.length; i++) {
+      const d = new Date(t0 + i * DAG), y = vinter && d.getUTCMonth() >= 8 ? d.getUTCFullYear() + 1 : d.getUTCFullYear();
+      let o = g.get(y); if (!o) g.set(y, o = { n: 0, nan: 0, maks: -Infinity, i: -1 });
+      o.n++;
+      if (isNaN(v[i])) o.nan++; else if (v[i] > o.maks) { o.maks = v[i]; o.i = i; }
+    }
+    const ut = [];
+    for (const [y, o] of g) if (o.n >= 360 && o.nan <= MAKS_NAN * o.n && o.i >= 0) ut.push({ aar: y, verdi: o.maks, dato: iso(t0, o.i) });
+    return ut.sort((a, b) => a.aar - b.aar);
+  }
+  const yT = T => -Math.log(-Math.log(1 - 1 / T));
+  // Gumbel-verdi for returperiode T fra en tilpasning fra motor._gumbel (samme som motorens retur-verdier).
+  const gumbelVerdi = (G, T) => G.mu + G.beta * yT(T);
+  // Cellens Gumbel-verdi for vilkårlig T fra lagrede 100- og 1000-årsverdier i landsrasteret (eksakt for Gumbel), fra versjon 1.
+  const celleT = (s, T) => { if (!s || !(s.T1000 > s.T100)) return s ? s.T100 : NaN; const b = (s.T1000 - s.T100) / (yT(1000) - yT(100)); return s.T100 + b * (yT(T) - yT(100)); };
+  // Døgnnedbør for returperiode T i hver MET-celle: Gumbel på årsmaksimum per kalenderår av rr (samme som temaet doegnnedbor).
+  // met: {t0, celler:[{di, dj, serier:{rr}}]} -> {verdier: Map("di,dj" -> mm), periode: [fra, til] | null}
+  function doegnnedborT(met, T) {
+    const verdier = new Map(); let periode = null;
+    for (const c of met.celler) {
+      if (!c.serier.rr) continue;
+      const am = aarsmaks(c.serier.rr, met.t0), G = motor._gumbel(am.map(a => a.verdi));
+      if (G) verdier.set(`${c.di},${c.dj}`, gumbelVerdi(G, T));
+      if (am.length && !periode) periode = [am[0].aar, am[am.length - 1].aar];
+    }
+    return { verdier, periode };
+  }
+
+  const api = { aarsmaks, gumbelVerdi, celleT, doegnnedborT, aarsnormal, sandersenTerskel, doegnOverTerskel, storeHendelser, maanedsfordeling, nullgradspasseringer, vannPaaSno, nysnoFulgtAvRegn, rangering };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.AVKAnalyse = api;
 })(typeof self !== "undefined" ? self : this);

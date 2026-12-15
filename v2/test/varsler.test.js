@@ -201,19 +201,28 @@ test("hentVarsler mellomlagrer resultat uten feil i 30 døgn (ruling 12b)", asyn
   const a = await V.hentVarsler({ kommunenr: "1865", lonlat: OSLO, skredtyper: ["sno", "jord"], hent: stub({ kall }), na: NA, lager });
   assert.equal(m.size, 1);
   const [nokkel] = m.keys();
-  assert.equal(nokkel, `1865|${OSLO[0].toFixed(2)}|${OSLO[1].toFixed(2)}|jord,sno`);
+  assert.equal(nokkel, `v1|1865|${OSLO[0].toFixed(2)}|${OSLO[1].toFixed(2)}|jord,met,sno`);
   const n = kall.length;
   assert.ok(n > 0);
   // samme kommune, punkt innenfor 0,01° og skredtyper i annen rekkefølge: ingen nye kall
   const b = await V.hentVarsler({ kommunenr: "1865", lonlat: [OSLO[0] + 0.001, OSLO[1] - 0.001], skredtyper: ["jord", "sno"], hent: stub({ kall }), na: new Date(NA.getTime() + 29 * 864e5), lager });
   assert.equal(kall.length, n);
   assert.deepEqual(b, a);
+  // skredtyper normaliseres til kildene som hentes: sørpe gir samme kilder som jord + snø, og stein henter ingenting ekstra
+  const k1 = kall.length;
+  const e = await V.hentVarsler({ kommunenr: "1865", lonlat: OSLO, skredtyper: ["sorpe", "stein"], hent: stub({ kall }), na: NA, lager });
+  assert.equal(kall.length, k1, "sørpe deler resultat med jord + snø");
+  assert.deepEqual(e, a);
+  await V.hentVarsler({ kommunenr: "1865", lonlat: OSLO, skredtyper: ["jord"], hent: stub({ kall }), na: NA, lager });
+  const k2 = kall.length;
+  await V.hentVarsler({ kommunenr: "1865", lonlat: OSLO, skredtyper: ["jord", "stein"], hent: stub({ kall }), na: NA, lager });
+  assert.equal(kall.length, k2, "[jord] og [jord, stein] deler resultat");
   // eldre enn 30 døgn: hentes på nytt
   await V.hentVarsler({ kommunenr: "1865", lonlat: OSLO, skredtyper: ["sno", "jord"], hent: stub({ kall }), na: new Date(NA.getTime() + 31 * 864e5), lager });
   assert.ok(kall.length > n);
   // resultat med feil lagres ikke
   const m0 = m.size;
-  const c = await V.hentVarsler({ kommunenr: "1865", lonlat: OSLO, skredtyper: ["jord"], hent: stub({ avvis: u => u.includes("api.met.no") }), na: NA, vent: 0, lager });
+  const c = await V.hentVarsler({ kommunenr: "1866", lonlat: OSLO, skredtyper: ["jord"], hent: stub({ avvis: u => u.includes("api.met.no") }), na: NA, vent: 0, lager });
   assert.ok(c.feil.met);
   assert.equal(m.size, m0);
   // lager som feiler stopper ikke hentingen

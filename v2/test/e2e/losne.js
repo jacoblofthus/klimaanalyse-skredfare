@@ -105,7 +105,9 @@ const setninger = t => t.split(/\n|(?<=\.)\s+/).map(s => s.trim()).filter(Boolea
   assert.strictEqual(await p.locator('#kart-3 path[stroke-width="4"]').count(), 2, 'valgte celler skal ha tykk kant');
   const brudd = await p.evaluate(s => AVKTemaer.sjekkFakta(s), setninger(await p.innerText('#spenn-tabell')));
   assert.deepStrictEqual(brudd, [], 'teksten i spenntabellen skal være fakta');
+  await p.evaluate(() => { document.querySelector('#spenn-tabell table').dataset.merke = '1'; });
   await p.fill('#celle-begrunnelse', 'Cellene dekker løsneområdet i 700–900 moh.');
+  assert.ok(await p.evaluate(() => document.querySelector('#spenn-tabell table').dataset.merke === '1'), 'spenntabellen skal ikke skrives om ved tasting i begrunnelsen');
   assert.match(await p.evaluate(() => AVKApp.prosjekt().losne.begrunnelse), /700–900/);
 
   // ---------- jord: felt og varighet kreves
@@ -115,7 +117,14 @@ const setninger = t => t.split(/\n|(?<=\.)\s+/).map(s => s.trim()).filter(Boolea
   await p.fill('#h-fra', '700');
   await p.fill('#h-til', '900');
   assert.ok(await p.isDisabled('#ferdig-3'), '#ferdig-3 skal være deaktivert uten areal og varighet');
+  await p.fill('#felt-areal', 'ca 2');
+  assert.match(await p.innerText('#felt-melding'), /Skriv areal som tall i km²/);
+  assert.strictEqual(await p.evaluate(() => AVKApp.prosjekt().losne.felt.arealKm2), null);
+  await p.fill('#felt-helning', 'bratt');
+  assert.match(await p.innerText('#felt-melding'), /Skriv helning som tall i grader/);
+  await p.fill('#felt-helning', '');
   await p.fill('#felt-areal', '0,4');
+  assert.strictEqual((await p.innerText('#felt-melding')).trim(), '', 'meldingen skal forsvinne med gyldig tall');
   assert.ok(await p.isDisabled('#ferdig-3'), '#ferdig-3 skal være deaktivert uten varighet');
   await p.fill('#felt-helning', '30');
   await p.check('input[name=varighet][value="6-24t"]');

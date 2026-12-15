@@ -255,8 +255,16 @@
 
   // ---- mellomlager: resultat uten feil lagres i 30 døgn (IndexedDB i nettleseren; uten IndexedDB, som i Node, ikke lagret)
   const LAGER_DOGN = 30;
+  // Kildene som faktisk hentes (som i hentVarslerFraNett): jord og sørpe gir jord + met, snø og sørpe gir sno.
+  const varselKilder = skredtyper => {
+    const har = t => skredtyper.includes(t), k = [];
+    if (har("jord") || har("sorpe")) k.push("jord", "met");
+    if (har("sno") || har("sorpe")) k.push("sno");
+    return k.join(",");
+  };
+  const LAGER_VERSJON = "v1";            // økes når formatet på resultatet endres
   const varselNokkel = (kommunenr, [lon, lat], skredtyper) =>
-    `${String(kommunenr).padStart(4, "0")}|${lon.toFixed(2)}|${lat.toFixed(2)}|${[...new Set(skredtyper)].sort().join(",")}`;
+    `${LAGER_VERSJON}|${String(kommunenr).padStart(4, "0")}|${lon.toFixed(2)}|${lat.toFixed(2)}|${varselKilder(skredtyper)}`;
   const IDB_LAGER = typeof indexedDB === "undefined" ? null : (() => {
     let dbp = null;
     const db = () => dbp || (dbp = new Promise((res, rej) => {

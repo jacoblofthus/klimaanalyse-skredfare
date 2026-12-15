@@ -2,7 +2,7 @@
    og datahenting i bakgrunnen med fremdrift. Kart, landsraster og spennlinje som i versjon 1. */
 (function (root) {
   "use strict";
-  const T = root.AVKTilstand, Met = root.AVKDataMet, V = root.AVKVarsler, K = root.AVKlima, Tem = root.AVKTemaer;
+  const T = root.AVKTilstand, Met = root.AVKDataMet, V = root.AVKVarsler, K = root.AVKlima, Tem = root.AVKTemaer, A = root.AVKAnalyse;
   const SKREDTYPER = ["sno", "sorpe", "jord", "stein"];
   const AKTIV = "avk2-aktiv";
   const MELD_LAGRE = "Kunne ikke lagre prosjektet i nettleseren. Lagre det som fil.";
@@ -57,7 +57,7 @@
 
   // ---------- tilstand
   const S = { p: null, aapnet: 1, henting: null, lagretOk: true, starter: false, iListe: null, kart: null, merke: null, celle: null,
-    R: null, kart3: null, lag3: null, sig3: "", rpar: "", spennVist: false };
+    R: null, kart3: null, lag3: null, sig3: "", sigTab: "", rpar: "", spennVist: false };
   const nokkel = p => `${p.nord}|${p.ost}|${SKREDTYPER.filter(t => p.skredtyper.includes(t)).join(",")}`;
 
   function melding(tekst, feil = false) {
@@ -104,6 +104,7 @@
     $("felt-helning").value = tall(f.helningGrader) ? String(f.helningGrader).replace(".", ",") : "";
     document.querySelectorAll("input[name=varighet]").forEach(e => { e.checked = e.value === f.varighet; });
     $("felt-begrunnelse").value = f.begrunnelse || "";
+    $("felt-melding").textContent = "";
   }
 
   function vis() {
@@ -324,9 +325,6 @@
   // Forventning om spennet først, så spenntabell og raster, så cellevalg i kartet. Celler lagres som {i, j} = (ci, cj).
   const VINDU = 3;                                                  // 7 × 7 km rundt punktets celle, som MET-hentingen
   const celleAv = (nord, ost) => [Math.ceil(ost / 1000) - 1, Math.ceil(nord / 1000) - 1];
-  const yT = T => -Math.log(-Math.log(1 - 1 / T));
-  // cellens Gumbel-verdi for vilkårlig T fra lagrede 100- og 1000-årsverdier (eksakt for Gumbel), fra versjon 1
-  const celleT = (s, T) => { if (!s || !(s.T1000 > s.T100)) return s ? s.T100 : NaN; const b = (s.T1000 - s.T100) / (yT(1000) - yT(100)); return s.T100 + b * (yT(T) - yT(100)); };
   const SKALA = ["#f7fbff", "#deebf7", "#c6dbef", "#9ecae1", "#6baed6", "#4292c6", "#2171b5", "#08519c", "#08306b"];
   const fargeAv = t => { const k = Math.max(0, Math.min(1, t)) * (SKALA.length - 1), i = Math.floor(k), f = k - i;
     if (i >= SKALA.length - 1) return SKALA[SKALA.length - 1];
@@ -340,48 +338,28 @@
     doegnnedbor: { navn: "Døgnnedbør", enhet: "mm", d: 1 },
     alt: { navn: "Terrenghøyde", enhet: "moh.", d: 0 },
   };
-  // NVE ekstern rapport 11/2021, kap. 7, tabell 4: typiske varigheter av kritiske nedbørhendelser og tidspunkt for skredhendelsene
+  // NVE ekstern rapport 11/2021, kap. 7, tabell 4 (rapportside 39): «Typiske varigheter av kritiske nedbørhendelser og
+  // tidspunkt for skredhendelsene». Ordlyd som i kilden; bare bindestrek i tallområder er satt som tankestrek.
   const NVE11_TABELL4 = [
-    ["Agderkysten", "6–24 timer", "Alle"], ["Indre Agder", "6–24 timer", "Sommer–høst"],
-    ["Kyst og sentralområder Østlandet", "1–6 timer", "Vår–sommer"], ["Indre Østlandet", "3–24 timer", "Vår"],
-    ["Jotunheimen", "Få hendelser", "Vår–sommer"], ["Vestlandet", "6–24 timer", "Sommer–høst–vinter"],
+    ["Agderkysten", "6–24 timer", "Alle"], ["Indre Agder", "6–24 timer", "Sommer-høst"],
+    ["Kyst og sentralområder Østlandet", "1–6 timer", "Vår-sommer"], ["Indre Østlandet", "3–24 timer", "Vår"],
+    ["Jotunheimen", "Få hendelser", "Vår-sommer"], ["Vestlandet", "6–24 timer", "Sommer-høst-vinter"],
     ["Trøndelagskysten", "6–24 timer", "Alle"], ["Indre Trøndelag", "6–24 timer", "Alle"],
-    ["Nordland, Ofoten, Lofoten", "6–24 timer", "Vinter–vår–sommer"], ["Troms", "3–24 timer", "Vår–sommer"],
-    ["Vest-Finnmark", "6–24 timer", "Vår–sommer"], ["Finnmarksvidda og Øst-Finnmark", "Ikke angitt (NA)", "Vår"],
+    ["Nordland, Ofoten, Lofoten", "6–24 timer", "Vinter-vår-sommer"], ["Troms", "3–24 timer", "Vår-sommer"],
+    ["Vest-Finnmark", "6–24 timer", "Vår-sommer"], ["Finnmarksvidda og Øst-Finnmark", "NA", "Vår"],
   ];
   const lesDesimal = v => { const t = String(v).trim().replace(/\s/g, "").replace(",", "."); if (!t) return null; const x = Number(t); return isFinite(x) ? x : null; };
   const tegnFortegn = n => n > 0 ? `+${n}` : n < 0 ? `−${-n}` : "0";
   const posTekst = (di, dj) => `Ø ${tegnFortegn(di)} km, N ${tegnFortegn(dj)} km`;
   const kravT = p => p.krav && tall(p.krav.T) ? p.krav.T : 100;
 
-  // Årsmaksimum per kalenderår; år med mer enn 2 % manglende døgn utelates.
-  function aarsmaksKalender(v, t0) {
-    const ut = [];
-    let y = new Date(t0).getUTCFullYear(), i = 0;
-    while (i < v.length) {
-      const n = (y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0)) ? 366 : 365, slutt = Math.min(v.length, i + n);
-      let maks = -Infinity, nan = 0;
-      for (let k = i; k < slutt; k++) { const x = v[k]; if (isNaN(x)) nan++; else if (x > maks) maks = x; }
-      if (slutt - i === n && nan <= 0.02 * n && maks > -Infinity) ut.push({ aar: y, verdi: maks });
-      i = slutt; y++;
-    }
-    return ut;
-  }
-  // Døgnnedbør for returperiode T i hver hentet MET-celle (Gumbel på årsmaksima). Mellomlagres per MET-resultat og T.
+  // Døgnnedbør for returperiode T i hver hentet MET-celle (analyse.js, samme beregning som temaet). Mellomlagres per MET-resultat og T.
   const DOEGN = new WeakMap();
   function doegnnedborT(met, T) {
     let m = DOEGN.get(met);
     if (!m) DOEGN.set(met, m = new Map());
-    if (m.has(T)) return m.get(T);
-    const verdier = new Map(); let periode = null;
-    for (const c of met.celler) {
-      const am = aarsmaksKalender(c.serier.rr, met.t0), G = K._gumbel(am.map(a => a.verdi));
-      if (G) verdier.set(`${c.di},${c.dj}`, G.mu + G.beta * yT(T));
-      if (am.length && !periode) periode = [am[0].aar, am[am.length - 1].aar];
-    }
-    const r = { verdier, periode };
-    m.set(T, r);
-    return r;
+    if (!m.has(T)) m.set(T, A.doegnnedborT(met, T));
+    return m.get(T);
   }
   function metKlar() {
     const H = S.henting, p = S.p;
@@ -406,7 +384,7 @@
     for (let dj = VINDU; dj >= -VINDU; dj--) for (let di = -VINDU; di <= VINDU; di++) {
       const c = rasterCelle(R, ci + di, cj + dj);
       if (!c) continue;
-      const v = par === "alt" ? c.alt : par === "doegnnedbor" ? (dn && dn.verdier.has(`${di},${dj}`) ? dn.verdier.get(`${di},${dj}`) : NaN) : celleT(c[par], Tn);
+      const v = par === "alt" ? c.alt : par === "doegnnedbor" ? (dn && dn.verdier.has(`${di},${dj}`) ? dn.verdier.get(`${di},${dj}`) : NaN) : A.celleT(c[par], Tn);
       ut.push({ di, dj, i: ci + di, j: cj + dj, alt: c.alt, v });
     }
     return ut;
@@ -522,11 +500,11 @@
 
   function varighetHtml() {
     const k = Tem && Tem.KILDE && Tem.KILDE.nve11;
-    return `<p>Typiske varigheter av kritiske nedbørhendelser og tidspunkt for skredhendelsene per region (NVE ekstern rapport 11/2021, tabell 4 i kap. 7):</p>
+    return `<p>NVE ekstern rapport 11/2021 (kap. 7, tabell 4) oppgir typiske varigheter av kritiske nedbørhendelser og tidspunkt for skredhendelsene per region:</p>
       <table><thead><tr><th>Region</th><th>Typisk kritisk varighet (NVE 11/2021)</th><th>Årstid</th></tr></thead><tbody>
       ${NVE11_TABELL4.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join("")}</tbody></table>
-      <p>De fleste skredhendelsene i rapporten er knyttet til kritiske varigheter på 6 og 24 timer, og i mange tilfeller er korttidsnedbør på 3 timer avgjørende (NVE ekstern rapport 11/2021, kap. 7).</p>
-      <p>For flomskred har størrelsen og helningen på nedbørfeltet stor betydning for kritisk varighet av nedbøren: store og slake felt har lengre responstid og krever lengre nedbørhendelser for å gi flomskred enn små og bratte felt (NVE ekstern rapport 11/2021, kap. 7).</p>
+      <p>NVE ekstern rapport 11/2021 (kap. 7) oppgir at de fleste skredhendelser er knyttet til kritiske varigheter 6 og 24 timer, og at korttidsnedbør på 3 timer i mange tilfeller også er avgjørende.</p>
+      <p>NVE ekstern rapport 11/2021 (kap. 7) oppgir at størrelsen og helningsforholdene på nedbørfeltet har stor betydning for kritisk varighet av nedbøren for flomskred, og at store og slake felt har lengre responstid og krever lengre nedbørhendelser for å gi flomskred enn små og bratte felt.</p>
       <p>Kilde: <a href="${k ? k.url : "https://publikasjoner.nve.no/eksternrapport/2021/eksternrapport2021_11.pdf"}" target="_blank" rel="noopener">${k ? k.tekst : "NVE ekstern rapport 11/2021"}</a></p>`;
   }
 
@@ -560,7 +538,11 @@
     const celler = vinduCeller(S.rpar, Tn), vlg = valgteIVindu(celler);
     tegnKart3(S.rpar, Tn, celler);
     $("spenn-tabell").hidden = !S.spennVist;
-    if (S.spennVist) $("spenn-tabell").innerHTML = spennHtml(S.rpar, Tn, celler);
+    // skrives bare om når parameter, T, svar, cellevalg eller data endres (ikke for hvert tastetrykk i tekstfeltene)
+    const sigTab = [S.spennVist, S.rpar, Tn, !!p.krav, l.forventningSpenn, p.nord, p.ost, l.celler.map(c => c.i + "," + c.j).join(";"),
+      celler.length, celler.filter(c => tall(c.v)).length, !!S.R].join("|");
+    if (S.spennVist && sigTab !== S.sigTab) $("spenn-tabell").innerHTML = spennHtml(S.rpar, Tn, celler);
+    S.sigTab = S.spennVist ? sigTab : "";
     $("valgte-celler").textContent = !l.celler.length ? (S.spennVist ? "Ingen celler valgt. Klikk i kartet." : "Ingen celler valgt.")
       : `${l.celler.length} ${l.celler.length === 1 ? "celle" : "celler"} valgt` + (vlg.length ? `, ${fmt(Math.min(...vlg.map(c => c.alt)))}–${fmt(Math.max(...vlg.map(c => c.alt)))} moh.` : ".");
     // høyder
@@ -588,6 +570,13 @@
     f[nokkel] = verdi;
     endre({ "losne.felt": f });
   }
+  // Melding for tekst i areal- og helningsfeltet som ikke kan leses som tall (tomt felt er lov).
+  function visFeltMelding() {
+    const a = $("felt-areal").value.trim(), h = $("felt-helning").value.trim(), xa = lesDesimal(a), xh = lesDesimal(h), m = [];
+    if (a && !(xa > 0)) m.push("Skriv areal som tall i km² (større enn 0), f.eks. 0,4.");
+    if (h && !(xh !== null && xh >= 0 && xh <= 90)) m.push("Skriv helning som tall i grader (0–90).");
+    $("felt-melding").textContent = m.join(" ");
+  }
   function initTrinn3() {
     const tallInn = id => $(id).value === "" ? null : Math.round(+$(id).value);
     $("h-fra").addEventListener("input", () => endre({ "losne.hFra": tallInn("h-fra") }));
@@ -596,8 +585,8 @@
     $("vis-spenn").addEventListener("click", () => { if (!S.p.losne.forventningSpenn) return; S.spennVist = true; kart3Melding(""); vis(); });
     $("raster-param").addEventListener("change", e => { S.rpar = e.target.value; vis(); });
     $("celle-begrunnelse").addEventListener("input", e => endre({ "losne.begrunnelse": e.target.value }));
-    $("felt-areal").addEventListener("input", e => endreFelt("arealKm2", lesDesimal(e.target.value)));
-    $("felt-helning").addEventListener("input", e => endreFelt("helningGrader", lesDesimal(e.target.value)));
+    $("felt-areal").addEventListener("input", e => { const x = lesDesimal(e.target.value); visFeltMelding(); endreFelt("arealKm2", x > 0 ? x : null); });
+    $("felt-helning").addEventListener("input", e => { const x = lesDesimal(e.target.value); visFeltMelding(); endreFelt("helningGrader", x !== null && x >= 0 && x <= 90 ? x : null); });
     document.querySelectorAll("input[name=varighet]").forEach(e => e.addEventListener("change", () => endreFelt("varighet", e.value)));
     $("felt-begrunnelse").addEventListener("input", e => endreFelt("begrunnelse", e.target.value));
     $("ferdig-3").addEventListener("click", () => {
@@ -614,7 +603,7 @@
     S.henting = null; visHenting();
     S.aapnet = T.starttrinnFerdig(p, 1) && T.starttrinnFerdig(p, 2) ? (T.starttrinnFerdig(p, 3) ? 4 : 3) : 1;
     S.spennVist = !!p.losne.forventningSpenn && p.losne.celler.length > 0;   // celler velges først etter at spennet er vist
-    S.sig3 = "";
+    S.sig3 = ""; S.sigTab = "";
     fyllSkjema(); vis(); visPunktIKart(true); visListe();
     if (S.aapnet >= 2) startHentingHvisLand();
   }

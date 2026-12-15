@@ -130,19 +130,7 @@
   }
   const harSerie = (S, k) => S && S.serier[k] && S.serier[k].some(v => !isNaN(v));
 
-  // Årsmaks per kalenderår eller vinterår (september–august, sluttår); år med < 360 døgn eller > 2 % manglende utelates.
-  function aarsmaks(v, t0, { vinter = false } = {}) {
-    const g = new Map();
-    for (let i = 0; i < v.length; i++) {
-      const d = new Date(t0 + i * DAG), y = vinter && d.getUTCMonth() >= 8 ? d.getUTCFullYear() + 1 : d.getUTCFullYear();
-      let o = g.get(y); if (!o) g.set(y, o = { n: 0, nan: 0, maks: -Infinity, i: -1 });
-      o.n++;
-      if (isNaN(v[i])) o.nan++; else if (v[i] > o.maks) { o.maks = v[i]; o.i = i; }
-    }
-    const ut = [];
-    for (const [y, o] of g) if (o.n >= 360 && o.nan <= 0.02 * o.n && o.i >= 0) ut.push({ aar: y, verdi: o.maks, dato: iso(t0, o.i) });
-    return ut.sort((a, b) => a.aar - b.aar);
-  }
+  const aarsmaks = A.aarsmaks;   // felles med starttrinn 3 (analyse.js)
   function aarssum(v, t0) {
     const g = new Map();
     for (let i = 0; i < v.length; i++) {
