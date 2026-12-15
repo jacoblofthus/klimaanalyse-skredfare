@@ -1,6 +1,6 @@
 # Klimaanalyse skredfare, versjon 2: design
 
-Dato: 15.12.2026. Status: utkast til godkjenning.
+Dato: 15.12.2026. Status: godkjent 15.12.2026 med endret regel for fakta og tolkning (kap. 3).
 
 ## 1 Hensikt
 
@@ -34,7 +34,10 @@ Versjon 2 skal få brukeren til å ta aktive valg der vurderingen skjer. Den ska
 - Statisk side på GitHub Pages: `https://jacoblofthus.github.io/klimaanalyse-skredfare/v2/`. Den skal også kunne lastes ned og åpnes som én HTML-fil. Ingen installasjon, og den skal virke i Edge.
 - Versjon 1 (rot i repoet) endres ikke.
 - Bokmål. Statens vegvesens stil: nøkternt, tall og SI-enheter.
-- **Bare fakta skrives av verktøyet**: tall, datakilder, periode, metode og hva figuren viser. Ord som «dominerende», «representativ», «tilstrekkelig» og «kritisk» brukes aldri i verktøyets egen tekst.
+- **Bare fakta skrives av verktøyet**: tall, datakilder, periode, metode og hva figuren viser. Om en setning er fakta eller tolkning, avgjøres av om den følger entydig av dataene eller av en oppgitt kilde. Ordvalget alene avgjør det ikke.
+  - *Fakta, tillatt:* «Dominerende vindretning ved snøfall er SØ (31 % av døgn med nysnø)», fordi det er sektoren med størst andel og andelen oppgis. «Kritisk døgnnedbør etter Sandersen mfl. (1996), 8 % av årsnormal, er 96 mm», fordi det er knyttet til en oppgitt terskel.
+  - *Tolkning, ikke tillatt:* at cellen er representativ for løsneområdet, at noe er tilstrekkelig eller lite eller stort i betydning, hva et funn betyr for skredfaren, og anbefalinger.
+  - Når et slikt ord brukes, skal kriteriet eller kilden stå i samme setning.
 - **Myk sperre:** Eksport er alltid mulig. Det som mangler forventning eller vurdering, vises som tydelig merkede hull i teksten og som en liste øverst i dokumentet.
 - Data hentes bare fra kilder som tillater nettleserhenting (CORS): thredds.met.no, api01.nve.no, api.met.no og wms.geonorge.no.
 
