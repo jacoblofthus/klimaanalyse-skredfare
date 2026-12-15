@@ -156,7 +156,10 @@
         const r = await hent(url, ac ? { signal: ac.signal } : undefined);
         if (!r.ok) throw new HttpFeil(r.status, url);
         return await r.json();
-      } catch (e) { feil = e; } finally { clearTimeout(t); }
+      } catch (e) {
+        feil = e;
+        if (e instanceof HttpFeil && e.status >= 400 && e.status < 500) break;   // 4xx går ikke over ved nytt forsøk
+      } finally { clearTimeout(t); }
     }
     throw feil;
   }
@@ -170,16 +173,30 @@
   const pad = n => String(n).padStart(2, "0");
   const iDag = na => `${na.getFullYear()}-${pad(na.getMonth() + 1)}-${pad(na.getDate())}`;
 
-  async function hentJord(kommunenr, hent, na, valg) {
-    const aar = []; for (let y = JORD_FRA_AAR; y <= na.getFullYear(); y++) aar.push(y);
-    const alle = [];
-    await parallelt(aar, 3, async y => {
-      const til = y === na.getFullYear() ? iDag(na) : `${y}-12-31`;
-      const d = await hentJson(hent, `${NVE_JORD}/${encodeURIComponent(+kommunenr)}/1/${y}-01-01/${til}`, valg);
+  const leggTilDager = (d, n) => { const t = new Date(d + "T00:00:00Z"); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
+  const dagerMellom = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
+
+  // NVE svarer av og til 500 for et tidsrom (enkeltdøgn med feil): del i to til det feilende døgnet er funnet.
+  async function hentJordIntervall(kommunenr, fra, til, hent, valg, alle, manglende) {
+    try {
+      const d = await hentJson(hent, `${NVE_JORD}/${encodeURIComponent(+kommunenr)}/1/${fra}/${til}`, valg);
       if (!Array.isArray(d)) throw new Error("Uventet svar fra NVE (jordskredvarsel)");
       alle.push(...d);
-    });
-    return tellJordskred(alle);
+    } catch (e) {
+      if (!(e instanceof HttpFeil && e.status === 500)) throw e;
+      if (fra >= til) { manglende.push(fra); return; }
+      const mid = leggTilDager(fra, Math.floor(dagerMellom(fra, til) / 2));
+      await hentJordIntervall(kommunenr, fra, mid, hent, valg, alle, manglende);
+      await hentJordIntervall(kommunenr, leggTilDager(mid, 1), til, hent, valg, alle, manglende);
+    }
+  }
+
+  async function hentJord(kommunenr, hent, na, valg) {
+    const aar = []; for (let y = JORD_FRA_AAR; y <= na.getFullYear(); y++) aar.push(y);
+    const alle = [], manglende = [];
+    const rask = { ...valg, forsok: Math.min(valg.forsok, 2) };
+    await parallelt(aar, 3, y => hentJordIntervall(kommunenr, `${y}-01-01`, y === na.getFullYear() ? iDag(na) : `${y}-12-31`, hent, rask, alle, manglende));
+    return { ...tellJordskred(alle), manglende: manglende.sort() };
   }
 
   async function hentSno(regioner, hent, na, valg) {
@@ -204,16 +221,20 @@
     const perioder = [];
     let [y, m] = MET_FRA.split("-").map(Number);
     while (y < na.getFullYear() || (y === na.getFullYear() && m < na.getMonth() + 1)) { perioder.push(`${y}-${pad(m)}`); if (++m > 12) { m = 1; y++; } }
-    const treff = []; let ferdig = 0, avbrutt = false;
+    const treff = [], manglende = []; let ferdig = 0, avbrutt = false;
     await parallelt(perioder, 4, async p => {
       if (avbrutt) return;
       try {
         const d = await hentJson(hent, MET_ARKIV + p, valg);
         for (const f of (d && d.features) || []) if (f.properties && (f.properties.event === "rain" || f.properties.event === "rainFlood") && punktIPolygon(lonlat, f.geometry)) treff.push(f);
-      } catch (e) { avbrutt = true; throw e; }
+      } catch (e) {
+        // MET-arkivet svarer 400 for måneder det ikke har lagt ut ennå: manglende måned, ikke nettverksfeil.
+        if (e instanceof HttpFeil && (e.status === 400 || e.status === 404)) manglende.push(p); else { avbrutt = true; throw e; }
+      }
       if (fremdrift) fremdrift({ kilde: "met", ferdig: ++ferdig, totalt: perioder.length });
     });
-    return tellMet(treff, lonlat);
+    if (perioder.length && manglende.length === perioder.length) throw new Error("MET svarte ikke med varselarkiv");
+    return { ...tellMet(treff, lonlat), manglende: manglende.sort() };
   }
 
   // skredtyper styrer hva som hentes: jord (NVE) og met for jord og sørpe, sno (NVE) for sno og sørpe.

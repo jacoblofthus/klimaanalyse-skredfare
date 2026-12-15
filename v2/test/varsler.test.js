@@ -142,3 +142,29 @@ test("hentVarsler: NVE 500 for en sesong gir manglende sesong, ikke feil; annen 
   assert.ok(b.feil.sno);
   assert.equal(b.sno, undefined);
 });
+
+test("hentVarsler: NVE 500 for ett døgn gir bare det døgnet som manglende (halvering)", async () => {
+  const kall = [];
+  const hent = async url => {
+    kall.push(url);
+    const m = /Municipality\/\d+\/1\/(\d{4}-\d{2}-\d{2})\/(\d{4}-\d{2}-\d{2})$/.exec(url);
+    if (m && m[1] <= "2020-03-15" && "2020-03-15" <= m[2]) return { ok: false, status: 500, json: async () => ({ Message: "x" }) };
+    return { ok: true, status: 200, json: async () => (url.includes("/landslide/") ? JORD : MET) };
+  };
+  const r = await V.hentVarsler({ kommunenr: "1865", lonlat: OSLO, skredtyper: ["jord"], hent, na: NA, vent: 0 });
+  assert.deepEqual(r.feil, {});
+  assert.deepEqual(r.jord.manglende, ["2020-03-15"]);
+  assert.ok(r.jord.perAar[2020]);
+});
+
+test("hentVarsler: MET 400 for måneder som ikke er lagt ut gir manglende måneder, ikke feil; alle 400 gir feil", async () => {
+  const hent400 = fra => async url => {
+    if (url.includes("api.met.no")) { const p = url.split("period=")[1]; if (p >= fra) return { ok: false, status: 400, json: async () => ({}) }; return { ok: true, status: 200, json: async () => MET }; }
+    return { ok: true, status: 200, json: async () => JORD };
+  };
+  const a = await V.hentVarsler({ kommunenr: "1865", lonlat: OSLO, skredtyper: ["jord"], hent: hent400("2023-07"), na: NA, vent: 0 });
+  assert.deepEqual(a.feil, {});
+  assert.deepEqual(a.met.manglende, ["2023-07", "2023-08"]);
+  const b = await V.hentVarsler({ kommunenr: "1865", lonlat: OSLO, skredtyper: ["jord"], hent: hent400("2019-01"), na: NA, vent: 0 });
+  assert.ok(b.feil.met);
+});
