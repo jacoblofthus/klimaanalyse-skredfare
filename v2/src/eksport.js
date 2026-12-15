@@ -11,6 +11,10 @@
 
   const IKKE = "[IKKE VURDERT]";
   const IKKE_VIST = "Figur og fakta er ikke vist i verktøyet.";
+  const FIGURFEIL = "Figuren kunne ikke lages.";
+  const SPENNFEIL = "Spenntabellen kunne ikke lages.";
+  const VENTER = "Klimadata var ikke ferdig hentet da filen ble laget.";
+  const MAKS_FILNAVN = 120;
   const SKREDNAVN = { sno: "snøskred", sorpe: "sørpeskred", jord: "jord- og flomskred", stein: "steinsprang" };
   const VARIGHET = { "1-3t": "1–3 timer", "6-24t": "6–24 timer", "1-3d": "1–3 døgn" };
 
@@ -18,8 +22,10 @@
   const rensFilnavn = s => String(s).replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_");
   const punktNavn = p => `N${tall(p.nord) ? p.nord : ""}_Ø${tall(p.ost) ? p.ost : ""}`;
   function filnavn(p, temaer) {
-    const del = Array.isArray(temaer) && temaer.length === 1 ? Tem.temaFor(temaer[0]).tittel : "kapittel";
-    return rensFilnavn(`Klimaanalyse_${(p.navn || "").trim() || punktNavn(p)}_${del}.docx`);
+    const liste = temaer === "alle" ? [] : Array.isArray(temaer) ? temaer : temaer ? [temaer] : [];
+    const del = liste.length === 1 ? Tem.temaFor(liste[0]).tittel : "kapittel";
+    const navn = rensFilnavn(`Klimaanalyse_${(p.navn || "").trim() || punktNavn(p)}_${del}`);
+    return Array.from(navn).slice(0, MAKS_FILNAVN - ".docx".length).join("").trim() + ".docx";   // høyst 120 tegn
   }
 
   // Statusen i statuslisten: «Vurdert» eller «Ikke vurdert», og om forventningen ble hoppet over.
@@ -93,13 +99,14 @@
     ut.push(W.H3("Grunnlag for analysen"));
     const L = (lede, ok, tekst) => W.ledetekst(lede, ok ? tekst : mangler());
     ut.push(L("Punkt (UTM33, EUREF89):", tall(p.nord) && tall(p.ost), `N ${fmt(p.nord)}, Ø ${fmt(p.ost)}.`));
-    ut.push(L("Skredtyper:", p.skredtyper.length > 0, `${p.skredtyper.map(s => SKREDNAVN[s]).join(", ")}.`));
+    ut.push(L("Skredtyper:", p.skredtyper.length > 0, `${p.skredtyper.map(s => SKREDNAVN[s] || s).join(", ")}.`));
     ut.push(L("Sikkerhetskrav:", !!p.krav, p.krav ? `${p.krav.kilde} ${p.krav.klasse}, T = ${fmt(p.krav.T)} år.` : ""));
     ut.push(W.avsnitt("T er returperioden for klimaverdien og er ikke årlig skredsannsynlighet."));
     ut.push(L("Høyde på løsneområdet:", tall(l.hFra) && tall(l.hTil), `${fmt(l.hFra)}–${fmt(l.hTil)} moh.`));
     const n = (l.celler || []).length, hc = G && G.cellehoyder;
     ut.push(L("Celler for løsneområdet:", n > 0, `${n} ${n === 1 ? "celle" : "celler"} (1 × 1 km)${hc ? `, ${fmt(hc[0])}–${fmt(hc[1])} moh` : ""}.`));
     if (G && G.forventningSpenn) ut.push(W.ledetekst("Forventning før analysen:", `${G.forventningSpenn}.`));
+    if (!(G && G.spenn && G.spenn.length)) ut.push(W.avsnitt([W.gulRun(SPENNFEIL)]));
     for (const s of (G && G.spenn) || []) {
       ut.push(W.bildetekst("Tabell", s.tittel), W.tabell(s.kolonner, s.rader), W.luft());
       for (const t of s.fakta) ut.push(W.avsnitt(t));
@@ -124,17 +131,21 @@
   async function temaDel(p, id, o, W, kilder) {
     const t = Tem.temaFor(id), st = (p.temaer && p.temaer[id]) || {}, vurdert = T.temaStatus(p, id) === "vurdert";
     const ut = [W.H3(t.tittel)];
-    let r = null, feil = null;
-    try { r = o.bygg(id); } catch (e) { feil = e; }
-    if (r) kilder.push(...r.kilder);
     if (st.vist) {
+      // bare temaer som er vist, bygges (og gir kilder)
+      let r = null, feil = null;
+      try { r = o.bygg(id); } catch (e) { feil = e; }
+      if (r) kilder.push(...r.kilder);
+      if (o.venter && o.venter(id)) ut.push(W.avsnitt([W.gulRun(VENTER)]));
       if (feil) ut.push(W.avsnitt(`Figur og fakta kunne ikke lages for temaet: ${feil.message || feil}`));
       else {
         const forv = o.forventning(t, st, r);
         if (forv) ut.push(W.avsnitt(forv, { keepNext: true }));
+        // én figur som feiler (eller Plotly som mangler), stopper ikke eksporten
         for (const f of r.figurer) {
-          const b = await o.bilde(f);
-          if (b) ut.push(...W.figur(b, figurTittel(f, t.tittel)));
+          let b = null;
+          try { b = await o.bilde(f); } catch (e) { b = null; }
+          ut.push(...(b ? W.figur(b, figurTittel(f, t.tittel)) : [W.avsnitt([W.gulRun(FIGURFEIL)])]));
         }
         for (const tab of r.tabeller) ut.push(W.bildetekst("Tabell", tab.tittel), W.tabell(tab.kolonner, tab.rader), W.luft());
         for (const s of r.fakta) ut.push(W.avsnitt(s));
@@ -156,7 +167,8 @@
     if (!X) throw new Error("Word-biblioteket er ikke lastet.");
     o = Object.assign({ forventning: () => "", bilde: plotBilde, grunnlag: null }, o);
     const aktive = T.aktiveTemaer(p, Tem.REGISTER);
-    const ider = o.temaer === "alle" ? aktive : aktive.filter(id => (o.temaer || []).includes(id));
+    const valgt = o.temaer === "alle" ? null : Array.isArray(o.temaer) ? o.temaer : o.temaer ? [o.temaer] : [];
+    const ider = valgt ? aktive.filter(id => valgt.includes(id)) : aktive;
     const W = wordHjelpere(X), s = [], kilder = [];
     s.push(W.H2(`Klimaanalyse – ${(p.navn || "").trim() || `N ${fmt(p.nord)}, Ø ${fmt(p.ost)}`}`));
     // statusliste øverst
@@ -183,7 +195,8 @@
   function opsjoner(p) {
     const Kort = root.AVKKort, App = root.AVKApp;
     return { bygg: id => Tem.byggTema(id, Kort.ctxFor(p, id)), forventning: Kort.forventningTekst,
-      grunnlag: App && App.grunnlag ? App.grunnlag(p) : null, bilde: plotBilde };
+      grunnlag: App && App.grunnlag ? App.grunnlag(p) : null, bilde: plotBilde,
+      venter: id => !!(Kort.venter && Kort.venter(Tem.temaFor(id), p)) };
   }
 
   // ---------------------------------------------------------------- knappene (hendelsen avk2-eksporter fra kort.js)

@@ -220,13 +220,41 @@ async function felles(page, d, navn) {
   // kildelisten: én gang per kilde
   const iK = d2.avsnitt.findIndex(a => a.stil === 'Heading3' && a.tekst === 'Kilder'), kilder = d2.avsnitt.slice(iK + 1).map(a => a.tekst);
   assert.strictEqual(new Set(kilder).size, kilder.length);
-  assert.ok(kilder.length >= 8);
+  assert.ok(kilder.length >= 5);
+  // bare kilder for temaer som er vist (døgnnedbør og nysnø) og starttrinnene: ikke varsler (ikke vist) eller IVF (korttid, ikke vist)
+  assert.ok(!kilder.some(k => /MetAlerts|IVF-kurver|varsel-API/.test(k)), 'kilder for temaer som ikke er vist: ' + kilder.filter(k => /MetAlerts|IVF|varsel-API/.test(k)));
+  for (const d of [d1, d2]) {
+    assert.doesNotMatch(d.tekst, /Spenntabellen kunne ikke lages|Klimadata var ikke ferdig hentet|Figuren kunne ikke lages/, 'ingen merknader når alt er på plass');
+  }
+
+  // ---------- én figur feiler i Plotly.toImage: filen lages likevel, figuren erstattes av en gul merknad
+  await p.evaluate(() => { const orig = Plotly.toImage; let n = 0; window.__origToImage = orig;
+    Plotly.toImage = (...a) => (++n === 2 ? Promise.reject(new Error('stubbet feil')) : orig.apply(Plotly, a)); });
+  const ff = await lastNed(p, () => p.click(`${dn} button.eksporter-tema`));
+  await p.evaluate(() => { Plotly.toImage = window.__origToImage; });
+  const d4 = lesDocx(ff.fil);
+  assert.strictEqual(d4.filer.filter(f => /^word\/media\/.*\.png$/.test(f)).length, 1, 'den andre figuren er utelatt');
+  assert.ok(gul(d4).includes('Figuren kunne ikke lages.'), 'gul merknad for figuren som feilet');
+  assert.ok(d4.tekst.includes(VURDERING));
+
+  // ---------- filnavn: høyst 120 tegn, tema som tekst eller liste gir samme navn
+  const fn = await p.evaluate(() => {
+    const q = Object.assign({}, AVKApp.prosjekt(), { navn: 'Prosjekt ' + 'å'.repeat(200) });
+    return [AVKEksport.filnavn(q, ['doegnnedbor']), AVKEksport.filnavn(q, 'doegnnedbor'), AVKEksport.filnavn(AVKApp.prosjekt(), 'doegnnedbor')];
+  });
+  assert.strictEqual(Array.from(fn[0]).length, 120);
+  assert.ok(fn[0].endsWith('.docx'));
+  assert.strictEqual(fn[0], fn[1]);
+  assert.strictEqual(fn[2], 'Klimaanalyse_Fv. 7 Test_ punkt_1_Døgnnedbør og vanntilførsel.docx');
 
   // ---------- Review 5: skredtypen for et vurdert tema velges bort; temaet er skjult og ikke med
   const b64 = await p.evaluate(async () => {
     let q = AVKTilstand.oppdater(AVKApp.prosjekt(), 'temaer.nysno3.vurdering', 'Snøvurdering 789');
     q = AVKTilstand.oppdater(q, 'skredtyper', ['jord']);
-    const blob = await AVKEksport.lagDocx(q, Object.assign({ temaer: 'alle' }, AVKEksport.opsjoner(q)));
+    // samtidig: Plotly mangler, spenntabellene mangler og døgnnedbør venter på data
+    const o = Object.assign({ temaer: 'alle' }, AVKEksport.opsjoner(q), { grunnlag: null, venter: id => id === 'doegnnedbor' });
+    const P = window.Plotly; window.Plotly = undefined;
+    let blob; try { blob = await AVKEksport.lagDocx(q, o); } finally { window.Plotly = P; }
     const u8 = new Uint8Array(await blob.arrayBuffer()); let s = '';
     for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
     return btoa(s);
@@ -237,6 +265,13 @@ async function felles(page, d, navn) {
   assert.doesNotMatch(d3.tekst, /Snøvurdering 789|3-døgns nysnø: returverdier/, 'temaet for skredtypen som er valgt bort, er ikke med');
   assert.ok(d3.tekst.includes(VURDERING));
   assert.ok(d3.avsnitt.some(a => a.tekst === 'Skredtyper: jord- og flomskred.'));
+  const g3 = gul(d3);
+  assert.strictEqual(g3.filter(t => t === 'Figuren kunne ikke lages.').length, 2, 'uten Plotly: merknad for begge figurene i døgnnedbør');
+  assert.strictEqual(d3.filer.filter(f => /^word\/media\//.test(f)).length, 0);
+  assert.ok(g3.includes('Spenntabellen kunne ikke lages.'), 'manglende spenntabell gir gul linje');
+  const dn3 = d3.avsnitt.findIndex(a => a.stil === 'Heading3' && a.tekst === 'Døgnnedbør og vanntilførsel');
+  assert.strictEqual(d3.avsnitt[dn3 + 1].tekst, 'Klimadata var ikke ferdig hentet da filen ble laget.');
+  assert.ok(g3.includes('Klimadata var ikke ferdig hentet da filen ble laget.'));
 
   await ctx.close();
   assert.deepStrictEqual(feil, []);

@@ -460,7 +460,7 @@
   // Kalles når et prosjekt åpnes (også en fil med samme id): kortene bygges på nytt fra prosjektets tilstand.
   function nullstill() { S.pid = null; }
 
-  // ctxFor og forventningTekst brukes også av Word-eksporten, så dokumentet viser de samme tallene som kortene.
-  const api = { init, vis, nullstill, ctxFor, forventningTekst };
+  // ctxFor, forventningTekst og venter brukes også av Word-eksporten, så dokumentet viser de samme tallene som kortene.
+  const api = { init, vis, nullstill, ctxFor, forventningTekst, venter };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.AVKKort = api;
 })(typeof self !== "undefined" ? self : this);
