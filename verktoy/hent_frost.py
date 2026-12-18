@@ -123,12 +123,15 @@ def vind(sn):
 def nedbor_sno(sn, har_nedbor, har_sno):
     el = ",".join(e for e, h in ((NEDBOR, har_nedbor), (SNO, har_sno)) if h)
     rr, sd = {}, {}
-    for o in observasjoner(sn, el, "1957-01-01", dt.date.today().isoformat(), "P1D"):
-        dag = o["referenceTime"][:10]
-        for x in o["observations"]:
-            m = rr if x["elementId"] == NEDBOR else sd
-            if dag not in m and x.get("value") is not None and x["value"] >= 0:
-                m[dag] = x["value"]
+    # bolker på 20 år, så svarene ikke blir for store (store svar ble brutt underveis)
+    for a in range(1957, dt.date.today().year + 1, 20):
+        til = min(dt.date(a + 20, 1, 1), dt.date.today()).isoformat()
+        for o in observasjoner(sn, el, f"{a}-01-01", til, "P1D"):
+            dag = o["referenceTime"][:10]
+            for x in o["observations"]:
+                m = rr if x["elementId"] == NEDBOR else sd
+                if dag not in m and x.get("value") is not None and x["value"] >= 0:
+                    m[dag] = x["value"]
     ut = {}
     if rr:
         dager = sorted(rr)

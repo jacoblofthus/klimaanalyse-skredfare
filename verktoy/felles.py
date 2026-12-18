@@ -1,5 +1,5 @@
 """Felles hjelpefunksjoner for skriptene som kjøres av GitHub Actions."""
-import base64, json, os, time, urllib.error, urllib.request
+import base64, http.client, json, os, time, urllib.error, urllib.request
 
 UA = "klimaanalyse-skredfare/1.0 (github.com/jacoblofthus/klimaanalyse-skredfare)"
 
@@ -18,7 +18,7 @@ def hent_json(url, bruker=None, forsok=5, timeout=180):
                 return None
             if e.code not in (429, 500, 502, 503, 504) or i == forsok - 1:
                 raise
-        except (urllib.error.URLError, TimeoutError, ConnectionError):
+        except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.IncompleteRead):
             if i == forsok - 1:
                 raise
         time.sleep(min(60, 5 * 2 ** i))
