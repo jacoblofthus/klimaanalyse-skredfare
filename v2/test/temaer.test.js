@@ -322,3 +322,26 @@ test("Kartverket (bakgrunnskartet) finnes som kilde med https-lenke", () => {
   assert.match(Tm.KILDE.kartverket.url, /^https:\/\//);
   assert.match(Tm.KILDE.kartverket.tekst, /^Kartverket\./);
 });
+
+test('værstasjoner fra Frost legges til vind, snødybde og døgnnedbør, bare som fakta', () => {
+  const T = require('../src/temaer.js');
+  const st = JSON.parse(require('node:fs').readFileSync(require('node:path').join(__dirname, 'fikstur', 'frost_stasjoner.json'), 'utf8')).stasjoner
+    .map((s, i) => Object.assign({}, s, { avstand: 10 + i }));
+  const ctx = { prosjekt: { nord: 6870000, ost: 262000, skredtyper: ['sno'], krav: null, losne: { celler: [] }, temaer: {} },
+    stasjoner: { vind: st.filter(s => s.vind), nedbor: st.filter(s => s.nedbor), sno: st.filter(s => s.sno) } };
+  const vind = T.byggTema('vind', ctx);
+  assert.match(vind.fakta[0], /Vinddata er ikke lagt inn/);
+  assert.ok(vind.fakta.some(f => /Nærmeste værstasjoner med vindmåling .*Venabu \(SN13420, 10,0 km, 930 moh\.\)/.test(f)));
+  assert.strictEqual(vind.figurer.length, 1);
+  assert.strictEqual(vind.figurer[0].id, 'vind-stasjon-1');
+  assert.ok(vind.kilder.some(k => /Frost/.test(k.tekst)));
+  const sno = T.byggTema('snodybde', ctx);
+  const tab = sno.tabeller.find(t => /Målt snødybde/.test(t.tittel));
+  assert.ok(tab && tab.rader.length === 2);
+  const ned = T.byggTema('doegnnedbor', ctx);
+  assert.ok(ned.tabeller.some(t => /Målt nedbør/.test(t.tittel)));
+  for (const u of [vind, sno, ned]) assert.deepStrictEqual(T.sjekkFakta(u.fakta.join(' ')), []);
+  // uten stasjoner er temaet uendret
+  const uten = T.byggTema('vind', Object.assign({}, ctx, { stasjoner: null }));
+  assert.deepStrictEqual(uten.fakta, ['Vinddata er ikke lagt inn.']);
+});

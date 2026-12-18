@@ -207,7 +207,7 @@ const statuslinje = p => p.innerText('#statuslinje');
   // ---------- vind: lenker til NVE, slipp og lim inn vindfilene
   const vd = kort('vind');
   assert.match(await p.innerText(vd), /Vinddata er ikke lagt inn/);
-  const lenker = await p.$$eval(`${vd} .datakilde a`, a => a.map(x => x.href));
+  const lenker = await p.$$eval(`${vd} .datakilde .lenker a`, a => a.map(x => x.href));
   assert.deepStrictEqual(lenker, ['windDirection10m24h06', 'windSpeed10m24h06', 'rrl'].map(t => `https://gts.nve.no/api/GridTimeSeries/262000/6870000/2013-01-01/2025-12-31/${t}.json`));
   const [fRetn, fFart, fRrl] = vindfiler();
   await p.setInputFiles(`${vd} .datakilde input[type=file]`, [fRetn, fFart]);

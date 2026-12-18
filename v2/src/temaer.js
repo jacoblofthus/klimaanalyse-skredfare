@@ -56,6 +56,7 @@
     kssProfil: { tekst: "Norsk klimaservicesenter. Klimaprofiler for kommuner og fylker.", url: "https://klimaservicesenter.no/kss/klimaprofiler" },
     kssIvf: { tekst: "Norsk klimaservicesenter. IVF-kurver (intensitet, varighet og frekvens) for korttidsnedbør.", url: "https://klimaservicesenter.no/kss/vrf" },
     nveVind: { tekst: "NVE. Modellerte vinddata (GridTimeSeries, 10 m), gts.nve.no.", url: "https://gts.nve.no/" },
+    frost: { tekst: "MET Norge. Observasjoner fra værstasjoner, Frost API (frost.met.no). Lisens CC BY 4.0.", url: "https://frost.met.no/" },
     nveJord: { tekst: "NVE. Jordskredvarsling, varsel-API (api01.nve.no).", url: "https://api01.nve.no/hydrology/forecast/landslide/v1.0.8/api" },
     nveSno: { tekst: "NVE. Snøskredvarsling, varsel-API (api01.nve.no).", url: "https://api01.nve.no/hydrology/forecast/avalanche/v6.3.0/api" },
     metVarsel: { tekst: "Meteorologisk institutt. Farevarsler (MetAlerts 2.0), arkiv, api.met.no.", url: "https://api.met.no/weatherapi/metalerts/2.0/documentation" },
@@ -166,6 +167,61 @@
   const tomt = (tekst, kilder) => ({ fakta: [tekst], tabeller: [], figurer: [], kilder });
   const MANGLER_MET = "Klimadata fra MET er ikke hentet for temaet ennå.";
   const nyttUt = () => ({ fakta: [], tabeller: [], figurer: [], kilder: [] });
+
+  // ---------------------------------------------------------------- værstasjoner (MET Frost, forhåndsberegnet)
+  // ctx.stasjoner = { vind: [...], nedbor: [...], sno: [...] }: nærmeste stasjoner med avstand (km), fra data/frost/stasjoner.json.
+  const stNavn = s => `${s.navn} (${s.id}, ${fmt(s.avstand, 1)} km, ${fmt(s.moh)} moh.)`;
+  const snitt = o => { const v = Object.values(o || {}); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+  const datoKort = d => d ? `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}` : "–";
+  const vinterSpenn = o => { const k = Object.keys(o || {}).map(Number).sort((a, b) => a - b); return k.length ? `${k[0] - 1}/${String(k[0]).slice(2)}–${k[k.length - 1] - 1}/${String(k[k.length - 1]).slice(2)}` : "–"; };
+  function stasjonerVind(ut, liste) {
+    const st = (liste || []).filter(s => s.vind && s.vind.vinter);
+    if (!st.length) return;
+    ut.fakta.push(`Nærmeste værstasjoner med vindmåling (timesverdier, MET Frost): ${st.map(stNavn).join("; ")}.`);
+    ut.fakta.push("Stasjonsrosene viser målt vind ved stasjonen i vinterhalvåret (oktober–april), ikke ved punktet.");
+    const sektor = R => RETN8.map((_, j) => R.reduce((a, rad) => a + rad[j], 0));
+    ut.tabeller.push({ tittel: "Målt vind ved nærmeste værstasjoner, vinterhalvåret (oktober–april)",
+      kolonner: ["Stasjon", "Avstand (km)", "Høyde (moh.)", "Periode", "Timer", "Snittvind hele året (m/s)", "Største retningsandel (%)"],
+      rader: st.map(s => { const a = sektor(s.vind.vinter), i = a.indexOf(Math.max(...a));
+        return [`${s.navn} (${s.id})`, fmt(s.avstand, 1), fmt(s.moh), `${s.vind.fra.slice(0, 4)}–${s.vind.til.slice(0, 4)}`, fmt(s.vind.timer_vinter), fmt(s.vind.snitt, 1), `${RETN8[i]} (${fmt(a[i], 1)})`]; }) });
+    st.forEach((s, n) => {
+      const g = s.vind.grenser;
+      ut.figurer.push({ id: `vind-stasjon-${n + 1}`, data: s.vind.vinter.map((rad, i) => ({ type: "barpolar", r: rad, theta: RETN8,
+          name: g[i + 1] == null ? `≥ ${fmt(g[i])}` : `${fmt(g[i])}–${fmt(g[i + 1])}`,
+          marker: { color: VIR[i % 6], line: { color: "#fff", width: 0.5 } }, hovertemplate: `<b>Fra %{theta}</b><br>Vindstyrke %{fullData.name} m/s: %{r:.1f} % av timer<extra></extra>` })),
+        layout: Object.assign({}, P.BASIS, { title: { text: `Målt vind, ${s.navn} (${s.id}), oktober–april<br><span style="font-size:11px">${fmt(s.vind.timer_vinter)} timer, ${s.vind.fra.slice(0, 4)}–${s.vind.til.slice(0, 4)}, ${fmt(s.avstand, 1)} km fra punktet</span>`, font: { size: 13 }, x: 0, xref: "paper", xanchor: "left", y: 1, yref: "container", yanchor: "top", pad: { t: 34 } },
+          polar: { bgcolor: "rgba(0,0,0,0)", barmode: "stack", bargap: 0.08, angularaxis: { direction: "clockwise", rotation: 90, gridcolor: P.GRID }, radialaxis: { ticksuffix: " %", angle: 90, tickangle: 90, gridcolor: P.GRID } },
+          legend: { title: { text: "Vindstyrke (m/s)", side: "top" }, orientation: "h", y: -0.06, font: { size: 10 } }, margin: { l: 30, r: 30, t: 96, b: 70 }, hovermode: "closest" }) });
+    });
+  }
+  function stasjonerNedbor(ut, liste) {
+    const st = (liste || []).filter(s => s.nedbor);
+    if (!st.length) return;
+    ut.fakta.push(`Nærmeste værstasjoner med målt døgnnedbør (MET Frost): ${st.map(stNavn).join("; ")}. Årsmaksimum er per vinterår (september–august), bare vinterår med minst 330 døgn med data.`);
+    ut.tabeller.push({ tittel: "Målt nedbør ved nærmeste værstasjoner",
+      kolonner: ["Stasjon", "Avstand (km)", "Høyde (moh.)", "Vinterår", "Snitt årsmaks 1 døgn (mm)", "Største 1 døgn (mm)", "Største 3 døgn (mm)"],
+      rader: st.map(s => { const N = s.nedbor;
+        return [`${s.navn} (${s.id})`, fmt(s.avstand, 1), fmt(s.moh), `${vinterSpenn(N.aarsmaks1)} (${Object.keys(N.aarsmaks1).length})`, fmt(snitt(N.aarsmaks1), 1),
+          `${fmt(N.maks1[0], 1)} (${datoKort(N.maks1[1])})`, N.maks3 && N.maks3[0] != null ? `${fmt(N.maks3[0], 1)} (${datoKort(N.maks3[1])})` : "–"]; }) });
+  }
+  function stasjonerSno(ut, liste) {
+    const st = (liste || []).filter(s => s.sno);
+    if (!st.length) return;
+    ut.fakta.push(`Nærmeste værstasjoner med målt snødybde (MET Frost): ${st.map(stNavn).join("; ")}. Vintermaksimum er per vinterår (september–august), bare vinterår med minst 150 døgn med data.`);
+    ut.tabeller.push({ tittel: "Målt snødybde ved nærmeste værstasjoner",
+      kolonner: ["Stasjon", "Avstand (km)", "Høyde (moh.)", "Vinterår", "Snitt vintermaks (cm)", "Største snødybde (cm)"],
+      rader: st.map(s => [`${s.navn} (${s.id})`, fmt(s.avstand, 1), fmt(s.moh), `${vinterSpenn(s.sno.vintermaks)} (${Object.keys(s.sno.vintermaks).length})`,
+        fmt(snitt(s.sno.vintermaks)), `${fmt(s.sno.maks[0])} (${datoKort(s.sno.maks[1])})`]) });
+  }
+  // Legger stasjonsdata til et tema. Et tomt tema (bare en melding) får stasjonsdataene i tillegg.
+  const medStasjoner = (bygg, type) => ctx => {
+    const ut = bygg(ctx), liste = ctx.stasjoner && ctx.stasjoner[type];
+    if (!liste || !liste.length) return ut;
+    const foer = ut.fakta.length + ut.tabeller.length + ut.figurer.length;
+    ({ vind: stasjonerVind, nedbor: stasjonerNedbor, sno: stasjonerSno })[type](ut, liste);
+    if (ut.fakta.length + ut.tabeller.length + ut.figurer.length > foer && !ut.kilder.includes(KILDE.frost)) ut.kilder = [...ut.kilder, KILDE.frost];
+    return ut;
+  };
 
   // ================================================================ temaene
   // --- 3-døgns nysnø
@@ -715,11 +771,11 @@
     { id: "nysno3", tittel: "3-døgns nysnø: returverdier", skredtyper: { sno: "std", sorpe: "valg" }, krever: ["sd", "fsw", "sdfsw"],
       forventning: { type: "tall", sporsmaal: "Hvor mange cm 3-døgns nysnø venter du for T år?", enhet: "cm" }, bygg: byggNysno3 },
     { id: "snodybde", tittel: "Snødybde og snøsesong", skredtyper: { sno: "std", sorpe: "std", jord: "valg" }, krever: ["sd", "tg"],
-      forventning: { type: "tekst", sporsmaal: "Når starter og slutter snøsesongen her?" }, bygg: byggSnodybde },
+      forventning: { type: "tekst", sporsmaal: "Når starter og slutter snøsesongen her?" }, bygg: medStasjoner(byggSnodybde, "sno") },
     { id: "vind", tittel: "Vind", skredtyper: { sno: "std" }, krever: ["sd", "fsw", "sdfsw"],
-      forventning: { type: "valg", sporsmaal: "Fra hvilken retning tror du snøfallet kommer?", valg: RETN8.slice() }, bygg: byggVind },
+      forventning: { type: "valg", sporsmaal: "Fra hvilken retning tror du snøfallet kommer?", valg: RETN8.slice() }, bygg: medStasjoner(byggVind, "vind") },
     { id: "doegnnedbor", tittel: "Døgnnedbør og vanntilførsel", skredtyper: { sno: "valg", sorpe: "valg", jord: "std", stein: "valg" }, krever: ["rr", "qtt"],
-      forventning: { type: "tall", sporsmaal: "Hvor mange mm på ett døgn venter du for T år?", enhet: "mm" }, bygg: byggDoegnnedbor },
+      forventning: { type: "tall", sporsmaal: "Hvor mange mm på ett døgn venter du for T år?", enhet: "mm" }, bygg: medStasjoner(byggDoegnnedbor, "nedbor") },
     { id: "terskel", tittel: "Døgn over terskel", skredtyper: { jord: "std" }, krever: ["rr", "varsler"],
       forventning: { type: "tall", sporsmaal: "Hvor mange døgn per år tror du overstiger terskelen?", enhet: "døgn per år" }, bygg: byggTerskel },
     { id: "korttid", tittel: "Korttidsnedbør 1–6 t", skredtyper: { jord: "std" }, krever: [], forventning: null, bygg: byggKorttid,

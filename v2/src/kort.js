@@ -27,7 +27,34 @@
   const datoTekst = s => { const [y, m, d] = s.split("-").map(Number); return `${d}. ${MND[m - 1]} ${y}`; };
 
   let A = null;                                    // grensesnittet fra app.js
-  const S = { kort: new Map(), pid: null, kss: null, komm: null, motor: new WeakMap(), sigKilder: "", sigFlere: "" };
+  const S = { kort: new Map(), pid: null, kss: null, komm: null, motor: new WeakMap(), sigKilder: "", sigFlere: "",
+    frost: null, naermest: { nokkel: null, verdi: null }, nve: new Map() };
+
+  // ---- data som GitHub Actions legger i repoet (data/nve-punkter, data/frost). Bare når siden lastes over http(s),
+  // ikke fra en lokal fil: da finnes ikke mappene ved siden av.
+  const DATAROT = (() => { try { return /^https?:$/.test(root.location.protocol) ? new URL("../data/", root.location.href).href : null; } catch (e) { return null; } })();
+  // Lenke til arbeidsflyten som henter NVE-vind for et punkt (repoet utledes fra github.io-adressen).
+  const BESTILL_URL = (() => {
+    let eier = "jacoblofthus", repo = "klimaanalyse-skredfare";
+    try { const h = root.location.hostname.match(/^([^.]+)\.github\.io$/), del = root.location.pathname.split("/").filter(Boolean);
+      if (h && del.length) { eier = h[1]; repo = del[0]; } } catch (e) { /* standard */ }
+    return `https://github.com/${eier}/${repo}/actions/workflows/hent-nve-punkt.yml`;
+  })();
+  // seNorge-cellen et punkt ligger i, som NVE regner den: et punkt på en cellegrense hører til cellen under/til venstre.
+  const nveCelle = p => `N${Math.ceil(p.nord / 1000)}_E${Math.ceil(p.ost / 1000)}`;
+  const avstandKm = (a, b) => { const R = 6371, r = Math.PI / 180, dl = (b.lat - a.lat) * r, dn = (b.lon - a.lon) * r;
+    const h = Math.sin(dl / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dn / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); };
+  // De tre nærmeste stasjonene med vind, nedbør og snødybde (innen 60 km).
+  function naermesteStasjoner(p) {
+    if (!S.frost || p.nord == null || !V.utm33TilLonLat) return null;
+    const nokkel = `${p.nord}|${p.ost}`;
+    if (S.naermest.nokkel === nokkel) return S.naermest.verdi;
+    const [lon, lat] = V.utm33TilLonLat(p.ost, p.nord), pkt = { lon, lat };
+    const alle = S.frost.stasjoner.map(st => Object.assign({}, st, { avstand: avstandKm(pkt, st) })).filter(st => st.avstand <= 60).sort((a, b) => a.avstand - b.avstand);
+    const verdi = { vind: alle.filter(st => st.vind).slice(0, 3), nedbor: alle.filter(st => st.nedbor).slice(0, 3), sno: alle.filter(st => st.sno).slice(0, 3) };
+    S.naermest = { nokkel, verdi };
+    return verdi;
+  }
 
   // ---------------------------------------------------------------- data for byggTema
   const temaData = (p, id) => (p.temaer && p.temaer[id]) || {};
@@ -68,7 +95,8 @@
     const kommunenr = S.komm && p.nord != null ? V.finnKommunenr(p.nord, p.ost, S.komm) : null;
     return { met, varsler: H && H.varsler ? H.varsler : null, prosjekt: p, kommunenr, na: new Date(),
       motorRes: id === "nysno3" || id === "vind" ? motorRes(met, p) : null,
-      klimaprofil: S.kss && kommunenr ? Tem.klimaprofilFor(S.kss, kommunenr) : null };
+      klimaprofil: S.kss && kommunenr ? Tem.klimaprofilFor(S.kss, kommunenr) : null,
+      stasjoner: naermesteStasjoner(p) };
   }
 
   // Varselkildene temaet bygger på: terskel bare MET, varselhistorikken alle kildene for skredtypene.
@@ -122,7 +150,17 @@
   function dataHtml(t, id) {
     if (id === "vind") return `<div class="datakilde">
         <h4>Vinddata fra NVE</h4>
-        <p class="liten">Vinddata hentes ikke automatisk. Åpne lenkene, lagre hver fil (Ctrl+S) og legg filene inn her. Lenkene gjelder punktet, døgnverdier 2013–2025.</p>
+        <p class="liten nve-auto" role="status"></p>
+        <div class="bestill" hidden>
+          <p class="liten">NVE-vind er ikke hentet for denne cellen ennå. Slik henter du den (ca. 2–4 min):</p>
+          <ol class="liten">
+            <li>Åpne <a class="bestill-lenke" href="${esc(BESTILL_URL)}" target="_blank" rel="noopener">«Hent NVE-vind for punkt» på GitHub</a> (krever skrivetilgang til repoet).</li>
+            <li>Trykk «Run workflow», skriv inn nord <b class="bestill-n"></b> og øst <b class="bestill-e"></b>, og trykk «Run workflow».</li>
+            <li>Når kjøringen er grønn, vent 1–2 minutter og trykk «Sjekk på nytt».</li>
+          </ol>
+          <button type="button" class="sjekk-nve">Sjekk på nytt</button>
+        </div>
+        <p class="liten">Eller hent filene selv: åpne lenkene, lagre hver fil (Ctrl+S) og legg filene inn her. Lenkene gjelder punktet, døgnverdier 2013–2025.</p>
         <ul class="lenker"></ul>
         <div class="slipp" tabindex="0" role="button">Slipp lagrede filer her, eller klikk for å velge<input type="file" accept=".json,application/json" multiple hidden></div>
         <label for="lim-vind">… eller lim inn innholdet fra én lenke</label>
@@ -246,10 +284,55 @@
       if (!m) lim.value = "";
       melding(m, !!m);
     });
-    el.querySelector("button.fjern-vind").addEventListener("click", () => { A.endre({ "temaer.vind.filer": {} }); melding(""); });
+    el.querySelector("button.fjern-vind").addEventListener("click", () => {
+      const q = A.prosjekt(); if (q.nord != null) S.nve.set(nveCelle(q), "fjernet");
+      A.endre({ "temaer.vind.filer": {} }); melding("");
+    });
+    el.querySelector("button.sjekk-nve").addEventListener("click", () => { const q = A.prosjekt(); if (q.nord != null) S.nve.delete(nveCelle(q)); visVind(k, A.prosjekt()); });
   }
+
+  // Henter bestilt NVE-vind for punktets celle fra data/nve-punkter (lagt der av GitHub Actions) og legger den inn
+  // som om filene var lagt inn manuelt. Status per celle: henter | mangler | lagt-inn | fjernet | feil.
+  function hentBestiltVind(p) {
+    const c = nveCelle(p);
+    if (!DATAROT || S.nve.has(c)) return;
+    S.nve.set(c, "henter");
+    fetch(`${DATAROT}nve-punkter/${c}.json`, { cache: "no-store" })
+      .then(r => r.ok ? r.json() : r.status === 404 ? null : Promise.reject(new Error(`HTTP ${r.status}`)))
+      .then(d => {
+        const q = A.prosjekt();
+        if (!d || !d.filer) { S.nve.set(c, "mangler"); return; }
+        if (q.nord == null || nveCelle(q) !== c) { S.nve.delete(c); return; }
+        const ny = {};
+        for (const t of VIND) { const f = d.filer[t]; if (!f || !Array.isArray(f.Data)) { S.nve.set(c, "feil"); return; }
+          ny[t] = { Theme: f.Theme, StartDate: f.StartDate, NoDataValue: f.NoDataValue, X: q.ost, Y: q.nord, Altitude: f.Altitude, Data: f.Data }; }
+        S.nve.set(c, { hentet: d.hentet, celle: d.celle });
+        A.endre({ "temaer.vind.filer": ny });
+      })
+      .catch(() => S.nve.set(c, "feil"))
+      .then(() => vis());
+  }
+  function visBestilling(el, p, mangler) {
+    const auto = el.querySelector(".nve-auto"), best = el.querySelector(".bestill");
+    if (!auto || !best) return;
+    if (!DATAROT || p.nord == null) { auto.textContent = DATAROT ? "" : "Bestilt NVE-vind kan bare lastes når verktøyet er åpnet fra nettadressen, ikke fra en lokal fil."; best.hidden = true; return; }
+    const c = nveCelle(p);
+    if (mangler && !S.nve.has(c)) hentBestiltVind(p);
+    const st = S.nve.get(c);
+    el.querySelector(".bestill-n").textContent = String(p.nord);
+    el.querySelector(".bestill-e").textContent = String(p.ost);
+    best.hidden = !(mangler && (st === "mangler" || st === "feil"));
+    auto.textContent = st === "henter" ? "Ser etter bestilt NVE-vind for punktet …"
+      : st === "feil" ? "Kunne ikke lese bestilt NVE-vind. Prøv «Sjekk på nytt» eller legg inn filene selv."
+      : st && typeof st === "object" && !mangler ? `NVE-vind for cellen er lastet automatisk (hentet fra NVE ${String(st.hentet || "").slice(0, 10)}, seNorge-celle ${c}).`
+      : st === "fjernet" ? "Bestilt NVE-vind er fjernet for punktet. Trykk «Sjekk på nytt» for å laste den igjen."
+      : "";
+    if (st === "fjernet" && mangler) best.hidden = false;
+  }
+
   function visVind(k, p) {
     const el = k.el, filer = vindFiler(p), mangler = VIND.filter(t => !filer[t]), m = el.querySelector(".vind-status");
+    visBestilling(el, p, mangler.length > 0);
     const sig = JSON.stringify([p.nord, p.ost, VIND.map(t => !!filer[t]), m.dataset.melding || ""]);
     if (sig === k.sigData) return;
     k.sigData = sig;
@@ -328,7 +411,8 @@
       vk.length && H && H.varsler ? [vk.map(x => idAv(H.varsler[x])), vk.map(x => (H.varsler.feil || {})[x] || ""), (H.varsler.feil || {}).alle || ""] : 0,
       brukerKommune ? [!!S.komm, !!S.kss] : 0,
       p.nord, p.ost, p.navn, p.skredtyper, p.krav, p.losne.hFra, p.losne.hTil, p.losne.celler, st.forventning, st.hoppetOver,
-      st.felt || null, st.liste || null, k.id === "vind" ? VIND.map(x => vindFiler(p)[x] ? vindFiler(p)[x].Data.length : 0) : null]);
+      st.felt || null, st.liste || null, k.id === "vind" ? VIND.map(x => vindFiler(p)[x] ? vindFiler(p)[x].Data.length : 0) : null,
+      ["vind", "doegnnedbor", "snodybde"].includes(k.id) && S.frost ? S.frost.hentet : 0]);
     if (behov) {
       const v = k.resultat.querySelector(".venter");
       if (v && k.sig === sig) v.textContent = behov;           // bare prosenten er endret
@@ -473,6 +557,9 @@
     // kommunegrenser og klimaprofiler (innebygd fra versjon 1) for varsler og framtidig klima
     Promise.resolve(A.kommuner()).then(k => { S.komm = k; vis(); }).catch(() => {});
     if (root.AVK2_KSS_GZ) V.lastKommuner(root.AVK2_KSS_GZ).then(k => { S.kss = k; vis(); }).catch(() => {});
+    // værstasjoner fra MET Frost (oppdateres månedlig av GitHub Actions)
+    if (DATAROT) fetch(`${DATAROT}frost/stasjoner.json`, { cache: "no-cache" }).then(r => r.ok ? r.json() : null)
+      .then(d => { if (d && Array.isArray(d.stasjoner)) { S.frost = d; S.naermest = { nokkel: null, verdi: null }; vis(); } }).catch(() => {});
   }
 
   // Kalles når et prosjekt åpnes (også en fil med samme id): kortene bygges på nytt fra prosjektets tilstand.

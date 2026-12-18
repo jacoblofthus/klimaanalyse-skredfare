@@ -1,0 +1,43 @@
+# Henter NVE-vind (GridTimeSeries) for ett punkt og legger dataene i data/nve-punkter/.
+# Start: Actions → «Hent NVE-vind for punkt» → Run workflow → skriv inn nord og øst (UTM sone 33).
+# Etter ca. 2–4 min er dataene publisert, og verktøyet (versjon 2) laster dem når punktet velges.
+name: Hent NVE-vind for punkt
+
+on:
+  workflow_dispatch:
+    inputs:
+      nord:
+        description: 'Nord (UTM sone 33, meter), for eksempel 6870000'
+        required: true
+      ost:
+        description: 'Øst (UTM sone 33, meter), for eksempel 262000'
+        required: true
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency:
+  group: data-commit
+  cancel-in-progress: false
+
+jobs:
+  hent:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Hent fra NVE
+        env:
+          NORD: ${{ inputs.nord }}
+          OST: ${{ inputs.ost }}
+        run: python3 verktoy/hent_nve_punkt.py "$NORD" "$OST"
+      - name: Lagre og publiser
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NORD: ${{ inputs.nord }}
+          OST: ${{ inputs.ost }}
+        run: bash verktoy/lagre_og_publiser.sh data/nve-punkter "NVE-vind for N $NORD Ø $OST"

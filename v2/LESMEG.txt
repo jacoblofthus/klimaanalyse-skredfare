@@ -26,11 +26,23 @@ Verktøyet må ha tilgang til disse vertene:
   api01.nve.no      varsler om snøskred, jordskred og flom (NVE). Kan ta flere minutter.
   api.met.no        farevarsler (MET Alerts). Arkivet dekker bare månedene det har data for; perioden som er dekket, står i faktateksten.
   wms.geonorge.no   bakgrunnskart.
+Fra nettadressen leses også data/nve-punkter og data/frost fra samme nettsted (github.io).
 Ingen andre verter brukes. Hvis én kilde feiler, viser bare de temaene som trenger den, en melding med knapp for nytt forsøk. De andre temaene og eksporten virker.
 Punkter i sjø eller utenfor seNorge gir meldingen «Punktet ligger utenfor seNorge-dataene (sjø eller utenfor Norge). Velg et punkt på land.»
 
 Vind
-Vinddata kan ikke hentes automatisk. Temaet «Vind» krever filer som du laster ned manuelt fra NVE (GridTimeSeries, gts.nve.no) og legger inn på kortet: enten fil per lenke eller innlimt innhold. Uten filene viser temaet «Vinddata er ikke lagt inn.»
+NVE tillater ikke at nettleseren henter vinddata direkte. Vinden hentes derfor av GitHub Actions i repoet og legges i data/nve-punkter/, én fil per seNorge-celle (1 × 1 km):
+  1. Åpne https://github.com/jacoblofthus/klimaanalyse-skredfare/actions/workflows/hent-nve-punkt.yml (krever skrivetilgang til repoet).
+  2. Trykk «Run workflow», skriv inn nord og øst (UTM sone 33) og trykk «Run workflow».
+  3. Når kjøringen er grønn, går det 1–2 minutter før filen er publisert. Trykk «Sjekk på nytt» på vindkortet.
+Vindkortet ser automatisk etter filen for punktets celle når siden er åpnet fra nettadressen. Alle punkter i samme celle bruker samme fil. Fra en lokal fil kan bestilt vind ikke lastes; da kan filene fortsatt lastes ned fra lenkene på kortet og legges inn manuelt. Uten vinddata viser temaet «Vinddata er ikke lagt inn.»
+
+Værstasjoner
+Når siden er åpnet fra nettadressen, viser temaene «Vind», «Snødybde og snøsesong» og «Døgnnedbør og vanntilførsel» de tre nærmeste værstasjonene (innen 60 km) med målt vind, snødybde og døgnnedbør fra MET Frost. Sammendraget ligger i data/frost/stasjoner.json og oppdateres automatisk den 2. hver måned av arbeidsflyten «Oppdater værstasjoner (Frost)». Den krever GitHub Secret FROST_CLIENT_ID.
+  Vind: timesverdier 2013–2025, rose for vinterhalvåret (oktober–april), 8 retninger og 4 vindstyrkeklasser.
+  Nedbør: største døgn- og 3-døgnsnedbør per vinterår (september–august, minst 330 døgn med data).
+  Snødybde: største snødybde per vinterår (minst 150 døgn med data).
+Stasjonsverdiene er målinger ved stasjonen, ikke ved punktet.
 
 Bruk
 Åpne index.html i Edge eller Chromium, enten som lokal fil eller fra nettsiden https://jacoblofthus.github.io/klimaanalyse-skredfare/v2/. Filen er frittstående og kan lastes ned og kopieres.

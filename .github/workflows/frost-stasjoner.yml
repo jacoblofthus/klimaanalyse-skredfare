@@ -1,0 +1,35 @@
+# Oppdaterer sammendraget av værstasjoner fra MET Frost (vind, nedbør, snødybde) i data/frost/stasjoner.json.
+# Kjøres automatisk 2. hver måned kl. 03:17 UTC, eller manuelt: Actions → «Oppdater værstasjoner (Frost)» → Run workflow.
+# Krever GitHub Secret FROST_CLIENT_ID (Settings → Secrets and variables → Actions).
+name: Oppdater værstasjoner (Frost)
+
+on:
+  schedule:
+    - cron: '17 3 2 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency:
+  group: data-commit
+  cancel-in-progress: false
+
+jobs:
+  hent:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Hent fra Frost
+        env:
+          FROST_CLIENT_ID: ${{ secrets.FROST_CLIENT_ID }}
+        run: python3 verktoy/hent_frost.py
+      - name: Lagre og publiser
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash verktoy/lagre_og_publiser.sh data/frost "Værstasjoner fra Frost oppdatert"
